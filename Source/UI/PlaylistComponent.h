@@ -37,6 +37,10 @@ public:
     std::function<void (TrackType)> onTrackSelected;
     /** Clipe selecionado na Playlist: (trackId, clipId). */
     std::function<void (int, int)> onClipSelected;
+    /** Região de loop selecionada na régua: início inclusivo e fim exclusivo em compassos. */
+    std::function<void (int, int)> onLoopRangeChanged;
+    /** Clique simples na régua ou numa lane: posição do playhead em compassos. */
+    std::function<void (float)> onPlayheadPositionChanged;
 
     /** Posição do playhead em compassos, 0 <= bars < kPlaylistBars (fracionária). Barato:
      *  só repinta o overlay quando o pixel muda. Chamado pela message thread (timer da UI). */
@@ -44,6 +48,10 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
     static constexpr int kToolbarHeight = 48;
@@ -61,13 +69,21 @@ private:
     public:
         PlayheadOverlay() { setInterceptsMouseClicks (false, false); }
         void setLineX (int newX);
+        void setLoopRange (int startX, int endX);
         void paint (juce::Graphics&) override;
     private:
         int lineX { -1 };
+        int loopStartX { -1 };
+        int loopEndX { -1 };
     };
 
     [[nodiscard]] int laneRowWidth() const;      // largura das linhas (== régua)
+    [[nodiscard]] int barAtX (int x) const noexcept;
+    [[nodiscard]] float barsAtX (int x) const noexcept;
     void updatePlayheadX();
+    void updateLoopRangeOverlay();
+    void updateLoopRangeFromDrag (int x);
+    void clearLoopRange();
     void refreshRowForTrackNode (const juce::ValueTree& trackNode);
 
     void rebuildRows();
@@ -76,11 +92,19 @@ private:
 
     ProjectState& state;
     juce::TextButton addTrackButton;
+    juce::TextButton clearLoopButton;
+    juce::Label loopRangeLabel;
     juce::Viewport viewport;
     juce::Component rowsHolder;
     juce::OwnedArray<TrackRowComponent> rows;
     PlayheadOverlay playheadOverlay;
     float playheadBars { 0.0f };
+    int loopStartBar { -1 };
+    int loopEndBar { -1 };
+    int loopAnchorBar { -1 };
+    int loopDragStartX { -1 };
+    bool selectingLoopRange { false };
+    bool loopDragMoved { false };
     int selectedClipTrackId { -1 };
     int selectedClipId { -1 };
 

@@ -1,5 +1,7 @@
 #include "UI/PlaylistComponent.h"
 
+#include <cmath>
+
 #include "UI/TrackPresentation.h"
 #include "UI/Theme.h"
 
@@ -9,10 +11,22 @@ PlaylistComponent::PlaylistComponent (ProjectState& stateToUse)
     : state (stateToUse)
 {
     addTrackButton.setButtonText (theme::txt ("+ Adicionar faixa"));
-    addTrackButton.setColour (juce::TextButton::buttonColourId, theme::col (theme::kBrandHarmony));
+    addTrackButton.setColour (juce::TextButton::buttonColourId, theme::col (theme::kAccent));
     addTrackButton.setColour (juce::TextButton::textColourOffId, theme::col (theme::kBgDeep));
     addTrackButton.onClick = [this] { showAddTrackMenu(); };
     addAndMakeVisible (addTrackButton);
+
+    clearLoopButton.setButtonText (theme::txt ("Limpar loop"));
+    clearLoopButton.setTooltip (theme::txt ("Remover a região de loop; Ctrl+clique ou duplo clique na régua também limpa"));
+    clearLoopButton.setColour (juce::TextButton::buttonColourId, theme::col (theme::kSurfaceElevated));
+    clearLoopButton.setColour (juce::TextButton::textColourOffId, theme::col (theme::kTextPrimary));
+    clearLoopButton.onClick = [this] { clearLoopRange(); };
+    addChildComponent (clearLoopButton);
+
+    loopRangeLabel.setJustificationType (juce::Justification::centredRight);
+    loopRangeLabel.setColour (juce::Label::textColourId, theme::col (theme::kTextMuted));
+    loopRangeLabel.setFont (theme::makeFont (13.0f, true));
+    addChildComponent (loopRangeLabel);
 
     viewport.setViewedComponent (&rowsHolder, false);
     viewport.setScrollBarsShown (true, false);
@@ -95,6 +109,12 @@ void PlaylistComponent::resized()
 
     auto toolbar = area.removeFromTop (kToolbarHeight);
     addTrackButton.setBounds (toolbar.removeFromRight (192));
+    toolbar.removeFromRight (theme::kGrid);
+    clearLoopButton.setBounds (toolbar.removeFromRight (112));
+    toolbar.removeFromRight (theme::kGrid);
+    loopRangeLabel.setBounds (toolbar.removeFromRight (136));
+    clearLoopButton.setVisible (loopStartBar >= 0);
+    loopRangeLabel.setVisible (loopStartBar >= 0);
 
     area.removeFromTop (kRulerHeight);
     viewport.setBounds (area);
@@ -102,6 +122,7 @@ void PlaylistComponent::resized()
 
     layoutRows();
     updatePlayheadX();
+    updateLoopRangeOverlay();
 }
 
 int PlaylistComponent::laneRowWidth() const
@@ -119,8 +140,28 @@ void PlaylistComponent::PlayheadOverlay::setLineX (int newX)
     repaint (juce::Rectangle<int> (lineX - 6, 0, 12, getHeight()));
 }
 
+void PlaylistComponent::PlayheadOverlay::setLoopRange (int startX, int endX)
+{
+    if (startX == loopStartX && endX == loopEndX)
+        return;
+
+    loopStartX = startX;
+    loopEndX = endX;
+    repaint();
+}
+
 void PlaylistComponent::PlayheadOverlay::paint (juce::Graphics& g)
 {
+    if (loopStartX >= 0 && loopEndX > loopStartX)
+    {
+        const auto selection = juce::Rectangle<int> (loopStartX, 0, loopEndX - loopStartX, getHeight());
+        g.setColour (theme::col (theme::kAccent).withAlpha (0.10f));
+        g.fillRect (selection);
+        g.setColour (theme::col (theme::kAccent).withAlpha (0.75f));
+        g.drawVerticalLine (loopStartX, 0.0f, static_cast<float> (getHeight()));
+        g.drawVerticalLine (loopEndX, 0.0f, static_cast<float> (getHeight()));
+    }
+
     if (lineX < TrackRowComponent::kHeaderWidth)
         return;
 
@@ -139,10 +180,136 @@ void PlaylistComponent::updatePlayheadX()
     playheadOverlay.setLineX (TrackRowComponent::kHeaderWidth + juce::roundToInt (playheadBars * bw));
 }
 
+int PlaylistComponent::barAtX (int x) const noexcept
+{
+    const float barWidth = TrackRowComponent::barWidthFor (laneRowWidth());
+    const int bar = static_cast<int> (static_cast<float> (x - TrackRowComponent::kHeaderWidth) / barWidth);
+    return juce::jlimit (0, kPlaylistBars - 1, bar);
+}
+
+float PlaylistComponent::barsAtX (int x) const noexcept
+{
+    const float barWidth = TrackRowComponent::barWidthFor (laneRowWidth());
+    const float rawStep = static_cast<float> (x - TrackRowComponent::kHeaderWidth)
+                          / barWidth * static_cast<float> (kStepsPerBar);
+    const int step = juce::jlimit (0, kPlaylistSteps - 1, static_cast<int> (rawStep));
+    return static_cast<float> (step) / static_cast<float> (kStepsPerBar);
+}
+
+void PlaylistComponent::updateLoopRangeOverlay()
+{
+    if (loopStartBar < 0 || loopEndBar <= loopStartBar)
+    {
+        playheadOverlay.setLoopRange (-1, -1);
+        return;
+    }
+
+    const float barWidth = TrackRowComponent::barWidthFor (laneRowWidth());
+    const int startX = TrackRowComponent::kHeaderWidth + juce::roundToInt (loopStartBar * barWidth);
+    const int endX = TrackRowComponent::kHeaderWidth + juce::roundToInt (loopEndBar * barWidth);
+    playheadOverlay.setLoopRange (startX, endX);
+}
+
+void PlaylistComponent::updateLoopRangeFromDrag (int x)
+{
+    if (loopAnchorBar < 0)
+        return;
+
+    const int bar = barAtX (x);
+    loopStartBar = juce::jmin (loopAnchorBar, bar);
+    loopEndBar = juce::jmax (loopAnchorBar, bar) + 1;
+    loopRangeLabel.setText (theme::txt ("Loop ") + juce::String (loopStartBar + 1)
+                                + juce::String::charToString (0x2013)
+                                + juce::String (loopEndBar),
+                            juce::dontSendNotification);
+    clearLoopButton.setVisible (true);
+    loopRangeLabel.setVisible (true);
+    updateLoopRangeOverlay();
+}
+
+void PlaylistComponent::clearLoopRange()
+{
+    loopStartBar = -1;
+    loopEndBar = -1;
+    loopAnchorBar = -1;
+    loopDragStartX = -1;
+    selectingLoopRange = false;
+    loopDragMoved = false;
+    clearLoopButton.setVisible (false);
+    loopRangeLabel.setVisible (false);
+    updateLoopRangeOverlay();
+
+    if (onLoopRangeChanged)
+        onLoopRangeChanged (-1, -1);
+}
+
 void PlaylistComponent::setPlayheadBars (float bars)
 {
     playheadBars = juce::jlimit (0.0f, static_cast<float> (kPlaylistBars), bars);
     updatePlayheadX();
+}
+
+void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
+{
+    if (! event.mods.isLeftButtonDown()
+        || event.y < kToolbarHeight || event.y >= kToolbarHeight + kRulerHeight
+        || event.x < TrackRowComponent::kHeaderWidth)
+        return;
+
+    if (event.mods.isCtrlDown() || event.getNumberOfClicks() > 1)
+    {
+        clearLoopRange();
+        return;
+    }
+
+    selectingLoopRange = true;
+    loopAnchorBar = barAtX (event.x);
+    loopDragStartX = event.x;
+    loopDragMoved = false;
+}
+
+void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
+{
+    if (selectingLoopRange)
+    {
+        if (! loopDragMoved && std::abs (event.x - loopDragStartX) >= 4)
+            loopDragMoved = true;
+
+        if (! loopDragMoved)
+            return;
+
+        updateLoopRangeFromDrag (event.x);
+    }
+}
+
+void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
+{
+    if (! selectingLoopRange)
+        return;
+
+    selectingLoopRange = false;
+    loopAnchorBar = -1;
+    loopDragStartX = -1;
+
+    if (loopDragMoved)
+    {
+        if (onLoopRangeChanged)
+            onLoopRangeChanged (loopStartBar, loopEndBar);
+    }
+    else if (onPlayheadPositionChanged)
+    {
+        onPlayheadPositionChanged (barsAtX (event.x));
+    }
+
+    loopDragMoved = false;
+}
+
+void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
+{
+    if (event.mods.isLeftButtonDown()
+        && event.y >= kToolbarHeight && event.y < kToolbarHeight + kRulerHeight
+        && event.x >= TrackRowComponent::kHeaderWidth)
+        clearLoopRange();
 }
 
 void PlaylistComponent::layoutRows()
@@ -274,6 +441,11 @@ void PlaylistComponent::rebuildRows()
 
                 if (onClipSelected)
                     onClipSelected (trackId, clipId);
+            };
+            row->onPlayheadPositionChanged = [this] (float bars)
+            {
+                if (onPlayheadPositionChanged)
+                    onPlayheadPositionChanged (bars);
             };
             row->setSelectedClipId (selectedClipTrackId == row->getTrackId() ? selectedClipId : -1);
             rowsHolder.addAndMakeVisible (row);

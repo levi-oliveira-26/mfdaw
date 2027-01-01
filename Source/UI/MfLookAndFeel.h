@@ -7,8 +7,7 @@
 namespace mf
 {
 /**
- * LookAndFeel plano e vetorial (sem gradientes, sem sombras, sem blur):
- * apenas retângulos arredondados preenchidos, baratos para a UI thread.
+ * Controles com relevo sutil e acabamento em gradiente, sem efeitos pesados.
  */
 class MfLookAndFeel final : public juce::LookAndFeel_V4
 {
@@ -33,7 +32,7 @@ public:
 
         setColour (juce::PopupMenu::backgroundColourId,            col (kSurfaceElevated));
         setColour (juce::PopupMenu::textColourId,                  col (kTextPrimary));
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, col (kBrandHarmony));
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, col (kAccent));
         setColour (juce::PopupMenu::highlightedTextColourId,       col (kBgDeep));
 
         setColour (juce::Slider::textBoxTextColourId,       col (kTextPrimary));
@@ -50,13 +49,30 @@ public:
 
         if (! button.isEnabled())
             colour = colour.withMultipliedAlpha (0.35f);
-        else if (shouldDrawButtonAsDown)
-            colour = colour.brighter (0.2f);
-        else if (shouldDrawButtonAsHighlighted)
-            colour = colour.brighter (0.1f);
 
-        g.setColour (colour);
-        g.fillRoundedRectangle (button.getLocalBounds().toFloat().reduced (1.0f), 6.0f);
+        const auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
+        auto top = colour.brighter (shouldDrawButtonAsHighlighted ? 0.24f : 0.14f);
+        auto bottom = colour.darker (shouldDrawButtonAsDown ? 0.30f : 0.18f);
+
+        if (shouldDrawButtonAsDown)
+        {
+            top = colour.darker (0.04f);
+            bottom = colour.darker (0.28f);
+        }
+
+        juce::ColourGradient gradient (top, bounds.getCentreX(), bounds.getY(),
+                                       bottom, bounds.getCentreX(), bounds.getBottom(), false);
+        g.setGradientFill (gradient);
+        g.fillRoundedRectangle (bounds, 3.0f);
+
+        g.setColour (theme::col (theme::kBgDeep).withAlpha (0.85f));
+        g.drawRoundedRectangle (bounds, 3.0f, 1.0f);
+        g.setColour (top.brighter (0.1f).withAlpha (0.7f));
+        g.drawHorizontalLine (juce::roundToInt (bounds.getY() + 1.0f),
+                              bounds.getX() + 3.0f, bounds.getRight() - 3.0f);
+        g.setColour (bottom.darker (0.2f).withAlpha (0.7f));
+        g.drawHorizontalLine (juce::roundToInt (bounds.getBottom() - 1.0f),
+                              bounds.getX() + 3.0f, bounds.getRight() - 3.0f);
     }
 
     juce::Font getTextButtonFont (juce::TextButton&, int) override
@@ -78,7 +94,8 @@ public:
         }
 
         const auto bounds = button.getLocalBounds().toFloat().reduced (8.0f);
-        g.setColour (button.findColour (juce::TextButton::textColourOffId));
+        g.setColour (button.findColour (button.getToggleState() ? juce::TextButton::textColourOnId
+                                                                 : juce::TextButton::textColourOffId));
 
         if (id == "transport-play")
         {
@@ -124,20 +141,20 @@ public:
         juce::Path track;
         track.addCentredArc (centre.x, centre.y, radius, radius,
                              0.0f, rotaryStartAngle, rotaryEndAngle, true);
-        g.setColour (juce::Colour (0xff444444));
+        g.setColour (theme::col (theme::kBorderSubtle));
         g.strokePath (track, juce::PathStrokeType (3.0f));
 
         juce::Path valueTrack;
         valueTrack.addCentredArc (centre.x, centre.y, radius, radius,
                                   0.0f, rotaryStartAngle, angle, true);
-        g.setColour (juce::Colour (0xffd96c54));
+        g.setColour (theme::col (theme::kAccent));
         g.strokePath (valueTrack, juce::PathStrokeType (3.0f));
 
-        g.setColour (juce::Colour (0xff25272b));
+        g.setColour (theme::col (theme::kSurfaceElevated));
         g.fillEllipse (centre.x - radius * 0.62f, centre.y - radius * 0.62f,
                        radius * 1.24f, radius * 1.24f);
 
-        g.setColour (juce::Colour (0xfff2f2f2));
+        g.setColour (theme::col (theme::kTextPrimary));
         juce::Line<float> pointer (centre.getX(), centre.getY(),
                                    centre.getX(), centre.getY() - radius * 0.42f);
         pointer.applyTransform (juce::AffineTransform::rotation (angle,

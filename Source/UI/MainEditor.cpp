@@ -32,14 +32,17 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
 
     brandLabel.setText ("M.F. DAW", juce::dontSendNotification);
     brandLabel.setFont (makeFont (22.0f, true));
+    brandLabel.setColour (juce::Label::textColourId, col (kAccent));
     addAndMakeVisible (brandLabel);
 
     playButton.setComponentID ("transport-play");
     playButton.onClick = [this] { state.setPlaying (true); };
+    playButton.setTooltip (txt ("Reproduzir"));
     addAndMakeVisible (playButton);
 
     pauseButton.setComponentID ("transport-pause");
     pauseButton.onClick = [this] { state.setPlaying (false); };
+    pauseButton.setTooltip (txt ("Pausar"));
     addAndMakeVisible (pauseButton);
 
     stopButton.setComponentID ("transport-stop");
@@ -48,14 +51,15 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
         engine.requestStop();
         state.setPlaying (false);
         lastPlayheadBars = 0.0f;
-        playlist.setPlayheadBars (0.0f);
+        playlist.setPlayheadBars (lastPlayheadBars);
     };
+    stopButton.setTooltip (txt ("Parar e voltar ao início do projeto"));
     addAndMakeVisible (stopButton);
 
-    bpmSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    bpmSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     bpmSlider.setRange (kMinBpm, kMaxBpm, 1.0);
     bpmSlider.setTextValueSuffix (" BPM");
-    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 96, kRowH);
+    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 84, kRowH);
     bpmSlider.onValueChange = [this] { state.setBpm (static_cast<int> (bpmSlider.getValue())); };
     addAndMakeVisible (bpmSlider);
 
@@ -80,6 +84,19 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
     {
         voiceRecorder.setSelectedClip (trackId, clipId);
         sampleEditor.setSelectedClip (trackId, clipId);
+    };
+    playlist.onLoopRangeChanged = [this] (int startBar, int endBar)
+    {
+        engine.setLoopRange (startBar, endBar);
+    };
+    playlist.onPlayheadPositionChanged = [this] (float bars)
+    {
+        const int step = juce::jlimit (0, kPlaylistSteps - 1,
+                                       juce::roundToInt (bars * static_cast<float> (kStepsPerBar)));
+        lastPlayheadBars = static_cast<float> (step) / static_cast<float> (kStepsPerBar);
+        playlist.setPlayheadBars (lastPlayheadBars);
+        stepGrid.setPlayheadStep (step % kStepsPerBar);
+        engine.setPlayheadStep (step);
     };
     addAndMakeVisible (playlist);
 
@@ -144,6 +161,10 @@ void MainEditor::parentHierarchyChanged()
 void MainEditor::paint (juce::Graphics& g)
 {
     g.fillAll (col (kBgDeep));
+    g.setColour (col (kSurfaceBase));
+    g.fillRect (getLocalBounds().removeFromTop (kRowH + kPad * 2));
+    g.setColour (col (kBorderSubtle));
+    g.drawHorizontalLine (kRowH + kPad * 2 - 1, 0.0f, static_cast<float> (getWidth()));
 
     if (! detailOpen)
         return;
@@ -168,17 +189,17 @@ void MainEditor::resized()
 
     // --- Barra de transporte ---
     auto transport = area.removeFromTop (kRowH);
-    brandLabel.setBounds (transport.removeFromLeft (128));
+    brandLabel.setBounds (transport.removeFromLeft (140));
     transport.removeFromLeft (kPad);
-    playButton.setBounds (transport.removeFromLeft (72));
-    transport.removeFromLeft (kPad / 2);
-    pauseButton.setBounds (transport.removeFromLeft (72));
-    transport.removeFromLeft (kPad / 2);
-    stopButton.setBounds (transport.removeFromLeft (72));
+    playButton.setBounds (transport.removeFromLeft (48));
+    transport.removeFromLeft (kGrid);
+    pauseButton.setBounds (transport.removeFromLeft (48));
+    transport.removeFromLeft (kGrid);
+    stopButton.setBounds (transport.removeFromLeft (48));
     transport.removeFromLeft (kPad);
-    bpmSlider.setBounds (transport.removeFromLeft (232));
+    bpmSlider.setBounds (transport.removeFromLeft (208));
     transport.removeFromLeft (kPad);
-    keyBox.setBounds (transport.removeFromLeft (152));
+    keyBox.setBounds (transport.removeFromLeft (160));
 
     area.removeFromTop (kPad);
 
@@ -326,7 +347,14 @@ void MainEditor::refreshFromState()
 
     // Transporte
     playButton.setToggleState (playing, juce::dontSendNotification);
-    playButton.setColour (juce::TextButton::buttonOnColourId, col (kActionRecord));
+    playButton.setColour (juce::TextButton::buttonColourId, col (kSurfaceElevated));
+    playButton.setColour (juce::TextButton::buttonOnColourId, col (kAccent));
+    playButton.setColour (juce::TextButton::textColourOffId, col (kTextPrimary));
+    playButton.setColour (juce::TextButton::textColourOnId, col (kBgDeep));
+    pauseButton.setColour (juce::TextButton::buttonColourId, col (kSurfaceElevated));
+    pauseButton.setColour (juce::TextButton::textColourOffId, col (kTextPrimary));
+    stopButton.setColour (juce::TextButton::buttonColourId, col (kSurfaceElevated));
+    stopButton.setColour (juce::TextButton::textColourOffId, col (kTextPrimary));
     pauseButton.setEnabled (playing);
     stopButton.setEnabled (playing);
 

@@ -53,6 +53,10 @@ public:
     [[nodiscard]] AudioRecorder& getAudioRecorder() noexcept { return *audioRecorder; }
     [[nodiscard]] double getSampleRate() const noexcept { return sampleRate; }
     void requestStop() noexcept;
+    /** Define o loop da Playlist em compassos [startBar, endBar); valores inválidos desativam. */
+    void setLoopRange (int startBar, int endBar) noexcept;
+    /** Posiciona o playhead em um passo absoluto da Playlist (message thread). */
+    void setPlayheadStep (int absoluteStep) noexcept;
     void requestChordPreview (int chordIndex, bool pressed) noexcept;
     void requestNotePreview (int midiNote, bool pressed) noexcept;
     /** Faixa de Voz que receberá o próximo take (Message Thread). */
@@ -168,9 +172,12 @@ private:
     int swingTriggerCountdown { -1 };
     int swingTriggerStep { -1 };
     int swingTriggerBar { 0 };         // compasso do passo adiado (o swing pode cruzar a barra)
+    bool loopRangeEnabled { false };
+    int loopStartBar { 0 };
+    int loopEndBar { kPlaylistBars };
 
     // Arranjo (cópias da audio thread; chegam por EngineEvent::SetDrumBars).
-    int drumBarMask { 0 };             // 0 = modo rascunho (padrão toca sempre)
+    int drumBarMask { 0 };             // 0 = sem clipes: bateria em silêncio
     int arrangementBar { 0 };          // compasso do passo mais recente agendado
     bool hasScheduledSinceStop { false };
     std::array<int, kNumTracks> masks {};
@@ -193,10 +200,9 @@ private:
     std::array<PreviewVoice, 12> previewVoices {};
 
     // Fader pré-mix por faixa da Playlist (cópias da audio thread; chegam via
-    // EngineEvent::SetTrackType/SetTrackGain). Slice 01: cada TIPO de faixa
-    // alimenta um barramento — Bateria -> drumBusGain; Harmonia/Melodia ->
-    // previewBusGain (pré-escuta). Vale a primeira faixa do tipo; sem faixa = 1.0.
-    // Gravação/Amostra recebem DSP próprio nas próximas fatias.
+    // EngineEvent::SetTrackType/SetTrackGain). A bateria compartilha um barramento;
+    // suas faixas audíveis combinam pelo maior ganho. Melodia, harmonia, voz e
+    // amostras aplicam o ganho do slot na respectiva voz/clipe.
     static constexpr float kGainSmoothing = 0.002f;
     std::array<int, kMaxPlaylistTracks> slotTypes {};    // -1 = slot vazio (preenchido no ctor)
     std::array<std::atomic<float>, kMaxPlaylistTracks> slotGains {};  // ganho linear lock-free

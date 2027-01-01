@@ -102,6 +102,16 @@ void MainProcessor::requestStop() noexcept
     post (EngineEvent::stop());
 }
 
+void MainProcessor::setLoopRange (int startBar, int endBar) noexcept
+{
+    post (EngineEvent::setLoopRange (startBar, endBar));
+}
+
+void MainProcessor::setPlayheadStep (int absoluteStep) noexcept
+{
+    post (EngineEvent::setPlayheadStep (absoluteStep));
+}
+
 void MainProcessor::requestChordPreview (int chordIndex, bool pressed) noexcept
 {
     chordIndex = juce::jlimit (0, 3, chordIndex);
@@ -194,11 +204,22 @@ void MainProcessor::pushFullState()
 
 void MainProcessor::pushArrangementState()
 {
-    post (EngineEvent::setDrumBars (projectState.getDrumBarMask()));
+    const bool anySolo = projectState.anyTrackSolo();
+    int audibleDrumBars = 0;
+    const int numTracks = projectState.getNumTracks();
+
+    for (int slot = 0; slot < numTracks; ++slot)
+    {
+        if (const auto track = projectState.getTrackByIndex (slot))
+            if (track->getType() == TrackType::Drum
+                && mix::isAudible (track->isMuted(), track->isSolo(), anySolo))
+                audibleDrumBars |= projectState.getTrackBarMask (track->getId());
+    }
+
+    post (EngineEvent::setDrumBars (audibleDrumBars));
 
     // Máscara de compassos de CADA slot (0 para vazios / não-Melodia): assim um slot
     // que deixou de ser Melodia nunca guarda uma máscara velha.
-    const int numTracks = projectState.getNumTracks();
     for (int slot = 0; slot < kMaxPlaylistTracks; ++slot)
     {
         const auto track = slot < numTracks ? projectState.getTrackByIndex (slot) : nullptr;
@@ -513,6 +534,9 @@ void MainProcessor::valueTreePropertyChanged (juce::ValueTree& changedTree, cons
             // Fader ou Mudo: só o slot afetado viaja pela fila (o Mudo também entra no ganho efetivo).
             if (const auto track = projectState.getTrackByIndex (slot))
                 post (EngineEvent::setTrackGain (slot, effectiveGainPermille (*track, projectState.anyTrackSolo())));
+
+            if (property == IDs::trackMuted)
+                pushArrangementState();
         }
         else if (property == IDs::trackSolo)
         {
@@ -521,6 +545,8 @@ void MainProcessor::valueTreePropertyChanged (juce::ValueTree& changedTree, cons
             for (int s = 0; s < projectState.getNumTracks() && s < kMaxPlaylistTracks; ++s)
                 if (const auto track = projectState.getTrackByIndex (s))
                     post (EngineEvent::setTrackGain (s, effectiveGainPermille (*track, anySolo)));
+
+            pushArrangementState();
         }
         else if (property == IDs::chordMask)
             pushHarmonySlot (slot);   // cartão ligado/desligado (inclui undo/redo)
@@ -720,8 +746,8 @@ void MainProcessor::drainEvents() noexcept
                     arrangementBar = 0;
                     hasScheduledSinceStop = false;
                     playheadStep.store (-1, std::memory_order_relaxed);
-                    playheadBar.store (0, std::memory_order_relaxed);
-                    currentBar.store (0, std::memory_order_relaxed);   // Stop = volta ao início da Playlist
+                    playheadBar.store (arrangementBar, std::memory_order_relaxed);
+                    currentBar.store (arrangementBar, std::memory_order_relaxed);
                     releaseMelodyVoices();
                     releaseHarmonyVoices();
                     takePlayer.releaseAll();
@@ -736,6 +762,34 @@ void MainProcessor::drainEvents() noexcept
                     swingTriggerCountdown = -1;
                     swingTriggerStep = -1;
                     playheadStep.store (-1, std::memory_order_relaxed);
+                    releaseMelodyVoices();
+                    releaseHarmonyVoices();
+                    takePlayer.releaseAll();
+                }
+                break;
+            }
+
+            case EngineEvent::Type::SetLoopRange:
+            {
+                loopRangeEnabled = event.a >= 0 && event.a < event.b && event.b <= kPlaylistBars;
+                loopStartBar = loopRangeEnabled ? event.a : 0;
+                loopEndBar = loopRangeEnabled ? event.b : kPlaylistBars;
+                break;
+            }
+
+            case EngineEvent::Type::SetPlayheadStep:
+            {
+                if (event.a >= 0 && event.a < kPlaylistSteps)
+                {
+                    arrangementBar = event.a / kStepsPerBar;
+                    nextStep = event.a % kStepsPerBar;
+                    samplesToNextStep = 0.0;
+                    playheadSampleIndex = 0;
+                    swingTriggerCountdown = -1;
+                    swingTriggerStep = -1;
+                    hasScheduledSinceStop = false;
+                    playheadStep.store (-1, std::memory_order_relaxed);
+                    playheadBar.store (arrangementBar, std::memory_order_relaxed);
                     releaseMelodyVoices();
                     releaseHarmonyVoices();
                     takePlayer.releaseAll();
@@ -835,8 +889,8 @@ void MainProcessor::drainEvents() noexcept
 
 void MainProcessor::recomputeBusGains() noexcept
 {
-    // Primeira faixa de cada tipo manda no seu barramento; sem faixa = ganho 1.
-    float drum = 1.0f;
+    // A bateria compartilha um único padrão; use o maior ganho das faixas audíveis.
+    float drum = 0.0f;
     float harmony = 1.0f;
     float melody = 1.0f;
     bool hasDrum = false, hasHarmony = false, hasMelody = false;
@@ -846,7 +900,9 @@ void MainProcessor::recomputeBusGains() noexcept
         switch (slotTypes[slot])
         {
             case static_cast<int> (TrackType::Drum):
-                if (! hasDrum) { drum = slotGains[slot].load (std::memory_order_relaxed); hasDrum = true; }
+                drum = hasDrum ? juce::jmax (drum, slotGains[slot].load (std::memory_order_relaxed))
+                               : slotGains[slot].load (std::memory_order_relaxed);
+                hasDrum = true;
                 break;
             case static_cast<int> (TrackType::Harmony):
                 if (! hasHarmony) { harmony = slotGains[slot].load (std::memory_order_relaxed); hasHarmony = true; }
@@ -859,7 +915,7 @@ void MainProcessor::recomputeBusGains() noexcept
         }
     }
 
-    drumBusGain = drum;
+    drumBusGain = hasDrum ? drum : 0.0f;
     previewBusGain = hasHarmony ? harmony : melody;
 
     // Parado não há "rampa" audível: assume o alvo direto (evita transiente ao dar Play).
@@ -1025,9 +1081,11 @@ void MainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 const int swingOffset = getSwingOffsetSamples (scheduledStep);
 
                 // Compasso (0-based, com loop) do passo que está sendo agendado: o primeiro
-                // passo 0 depois do Stop é o compasso 0; cada passo 0 seguinte avança um.
+                // passo 0 depois do Stop inicia no começo; os seguintes avançam ou fecham o loop.
                 if (scheduledStep == 0 && hasScheduledSinceStop)
-                    arrangementBar = clip::nextBar (arrangementBar);
+                    arrangementBar = loopRangeEnabled
+                                         ? clip::nextBarInLoop (arrangementBar, loopStartBar, loopEndBar)
+                                         : clip::nextBar (arrangementBar);
                 hasScheduledSinceStop = true;
 
                 if (recordingCountInActive && (scheduledStep % 4) == 0)

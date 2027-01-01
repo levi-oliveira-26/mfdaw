@@ -35,6 +35,19 @@ public:
             expectEquals (clip::clampStart (3, 4), 3);
         }
 
+        beginTest ("Empty arrangements are silent and loop advancement stays in the selected range");
+        {
+            expect (! clip::isBarAudible (0, 0));
+            expect (! clip::isBarAudible (clip::barMaskFor (2, 2), 1));
+            expect (clip::isBarAudible (clip::barMaskFor (2, 2), 2));
+            expectEquals (clip::nextBarInLoop (2, 2, 5), 3);
+            expectEquals (clip::nextBarInLoop (4, 2, 5), 2);
+            expectEquals (clip::nextBarInLoop (7, 2, 5), 2);
+            expectEquals (clip::nextBarInLoop (15, 0, kPlaylistBars), 0);
+            expectEquals (clip::nextBarInLoop (0, 2, 5), 1);
+            expectEquals (clip::nextBarInLoop (1, 2, 5), 2);
+        }
+
         beginTest ("A new track has no clips; clips need a valid track");
         {
             ProjectState state;
@@ -238,7 +251,7 @@ public:
                                       clips[1].startBar, clips[1].lengthBars));
         }
 
-        beginTest ("Arrangement gate math: bar masks, loop and draft mode");
+        beginTest ("Arrangement gate math: a pattern sounds only inside playlist clips");
         {
             expectEquals (clip::barMaskFor (0, 1), 0b1);
             expectEquals (clip::barMaskFor (2, 3), 0b11100);
@@ -250,7 +263,9 @@ public:
             expectEquals (clip::nextBar (kPlaylistBars - 1), 0);                // loop
 
             for (int bar = 0; bar < kPlaylistBars; ++bar)
-                expect (clip::isBarAudible (0, bar));                           // rascunho: sempre audível
+                expect (! clip::isBarAudible (0, bar));                         // sem clipes: silêncio
+            expect (! clip::isBarAudible (0, -1));
+            expect (! clip::isBarAudible (0, kPlaylistBars));
 
             expect (clip::isBarAudible (0b11, 0));
             expect (clip::isBarAudible (0b11, 1));

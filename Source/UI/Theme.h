@@ -7,19 +7,20 @@ namespace mf::theme
 // ---------------------------------------------------------------------------
 // Design Tokens (Relatório Técnico, seção 3.1) — Zero Skeuomorphism
 // ---------------------------------------------------------------------------
-inline constexpr juce::uint32 kBgDeep          = 0xff0E0E12;
-inline constexpr juce::uint32 kSurfaceBase     = 0xff1A1A24;
-inline constexpr juce::uint32 kSurfaceElevated = 0xff252533;
-inline constexpr juce::uint32 kTextPrimary     = 0xffECECFC;
-inline constexpr juce::uint32 kTextMuted       = 0xff8A8A9E;
-inline constexpr juce::uint32 kBrandRhythm     = 0xffFF4C4C;
-inline constexpr juce::uint32 kBrandHarmony    = 0xff3399FF;
-inline constexpr juce::uint32 kBrandMelody     = 0xff00E676;
-inline constexpr juce::uint32 kBrandVoice      = 0xffFFC400;
-inline constexpr juce::uint32 kBrandSample     = 0xff9E9E9E;
-inline constexpr juce::uint32 kActionRecord    = 0xffFF2A2A;
-inline constexpr juce::uint32 kBorderSubtle    = 0xff303040;
-inline constexpr juce::uint32 kStateMute       = 0xff7E57C2;   // Mudo ativo (neutro: nao compete com as cores semanticas)
+inline constexpr juce::uint32 kBgDeep          = 0xff111315;
+inline constexpr juce::uint32 kSurfaceBase     = 0xff191c20;
+inline constexpr juce::uint32 kSurfaceElevated = 0xff24282d;
+inline constexpr juce::uint32 kTextPrimary     = 0xffeef0f2;
+inline constexpr juce::uint32 kTextMuted       = 0xff9298a1;
+inline constexpr juce::uint32 kBrandRhythm     = 0xffe87370;
+inline constexpr juce::uint32 kBrandHarmony    = 0xff66a2d9;
+inline constexpr juce::uint32 kBrandMelody     = 0xff73c99a;
+inline constexpr juce::uint32 kBrandVoice      = 0xffe6c06f;
+inline constexpr juce::uint32 kBrandSample     = 0xff9ea7b0;
+inline constexpr juce::uint32 kAccent          = 0xffffa14a;
+inline constexpr juce::uint32 kActionRecord    = 0xffe35d64;
+inline constexpr juce::uint32 kBorderSubtle    = 0xff343a41;
+inline constexpr juce::uint32 kStateMute       = 0xffb7836f;
 
 // ---------------------------------------------------------------------------
 // Layout: grelha base 8 e área mínima de toque 44x44

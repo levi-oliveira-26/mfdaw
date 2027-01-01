@@ -54,6 +54,8 @@ public:
     std::function<void (TrackType)> onTrackSelected;
     /** Chamado quando um clipe é selecionado: (trackId, clipId). */
     std::function<void (int, int)> onClipSelected;
+    /** Clique em espaço vazio da grade: posição do playhead em compassos. */
+    std::function<void (float)> onPlayheadPositionChanged;
     void setSelectedClipId (int clipId);
 
     void paint (juce::Graphics&) override;

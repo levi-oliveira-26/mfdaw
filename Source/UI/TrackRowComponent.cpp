@@ -236,9 +236,19 @@ void TrackRowComponent::paint (juce::Graphics& g)
     g.fillRect (bounds.withTrimmedLeft (kHeaderWidth));
 
     const float bw = barWidth();
-    g.setColour (col (kBorderSubtle));
-    for (int bar = 1; bar < kPlaylistBars; ++bar)
-        g.drawVerticalLine (kHeaderWidth + juce::roundToInt (bar * bw), 0.0f, static_cast<float> (bounds.getHeight()));
+    const float beatWidth = bw / 4.0f;
+    for (int bar = 0; bar < kPlaylistBars; ++bar)
+    {
+        for (int beat = 1; beat <= 4; ++beat)
+        {
+            if (bar == kPlaylistBars - 1 && beat == 4)
+                continue;
+
+            const int x = kHeaderWidth + juce::roundToInt (bar * bw + beat * beatWidth);
+            g.setColour (col (kBorderSubtle).withAlpha (beat == 4 ? 0.9f : 0.42f));
+            g.drawVerticalLine (x, 0.0f, static_cast<float> (bounds.getHeight()));
+        }
+    }
 
     g.setFont (makeFont (13.0f, true));
     for (const auto& c : clips)
@@ -303,6 +313,14 @@ void TrackRowComponent::paint (juce::Graphics& g)
     g.setColour (col (kBorderSubtle));
     g.drawHorizontalLine (bounds.getBottom() - 1, 0.0f, static_cast<float> (bounds.getRight()));
     g.drawVerticalLine (kHeaderWidth - 1, 0.0f, static_cast<float> (bounds.getHeight()));
+
+    if (clips.empty())
+    {
+        g.setColour (col (kTextMuted).withAlpha (0.55f));
+        g.setFont (makeFont (12.0f));
+        g.drawText (theme::txt ("Duplo clique para criar clipe"),
+                    bounds.withTrimmedLeft (kHeaderWidth + kPad), juce::Justification::centred, false);
+    }
 }
 
 void TrackRowComponent::resized()
@@ -376,7 +394,11 @@ void TrackRowComponent::mouseDown (const juce::MouseEvent& event)
 
     const int index = clipIndexAtX (event.x);
     if (index < 0)
+    {
+        if (event.mods.isLeftButtonDown() && event.x >= kHeaderWidth && onPlayheadPositionChanged)
+            onPlayheadPositionChanged (static_cast<float> (event.x - kHeaderWidth) / barWidth());
         return;
+    }
 
     const auto hit = clips[static_cast<std::size_t> (index)];
 

@@ -19,8 +19,7 @@ namespace mf
  * motor de áudio.
  *
  * Por compasso, o cartão (compasso % 4) de cada slot audível soa se estiver
- * ligado. Máscara de compassos 0 = "modo rascunho" (sem clipes: toca sempre),
- * a mesma regra da Bateria e da Melodia (clip::isBarAudible).
+ * ligado. Uma máscara de compassos 0 (sem clipes) mantém o slot em silêncio.
  */
 class HarmonySequencer
 {

@@ -16,14 +16,16 @@ namespace mf
  *
  *   SetBpm       : a = BPM
  *   SetPlaying   : a = 1 (play), 0 (pause), 2 (stop)
+ *   SetLoopRange : a = início inclusivo, b = fim exclusivo; faixa inválida desativa o loop
+ *   SetPlayheadStep: a = posição absoluta na Playlist, em passos de 1/16 de compasso
  *   SetTrackMask  : a = pista, b = máscara de 16 bits dos passos
  *   SetStepVelocity: a = pista, b = passo, c = velocity MIDI (0..127)
  *   SetTrackType  : a = slot da Playlist, b = TrackType (0..4) ou -1 (slot vazio)
  *   SetTrackGain  : a = slot da Playlist, b = ganho pré-mix em "por mil" (0..2000)
- *  SetDrumBars   : a = máscara de compassos (bit n = compasso n) cobertos por clipes de Bateria; 0 = sem arranjo
+ *  SetDrumBars   : a = máscara de compassos (bit n = compasso n) cobertos por clipes de Bateria; 0 = silêncio
  *  SetMelodyNote : a = slot, b = passo (0..15), c = altura MIDI | (ligada ? 0x100 : 0)
  *  SetMelodyClear: a = slot (esvazia só as NOTAS do slot; os compassos vão por SetSlotBars)
- *  SetSlotBars   : a = slot, b = máscara de compassos cobertos pelos clipes da faixa; 0 = rascunho
+ *  SetSlotBars   : a = slot, b = máscara de compassos cobertos pelos clipes da faixa; 0 = sem clipes
  *  SetHarmonyChord: a = slot, b = cartão (0..3) | (ligado ? 0x100 : 0), c = 3 notas MIDI empacotadas (harmony::packNotes)
  *  SetClipRegion: a = slot, b = índice da região, c = passo inicial, d = passo final exclusivo, e = índice do take,
  *                 f = início dentro do áudio em ms (trim esquerdo)
@@ -32,7 +34,8 @@ namespace mf
  */
 struct EngineEvent
 {
-    enum class Type : std::uint8_t { SetBpm, SetPlaying, SetTrackMask, SetStepVelocity, ChordNote,
+    enum class Type : std::uint8_t { SetBpm, SetPlaying, SetLoopRange, SetPlayheadStep, SetTrackMask,
+                                     SetStepVelocity, ChordNote,
                                      SetTrackType, SetTrackGain, SetDrumBars,
                                      SetMelodyNote, SetMelodyClear, SetSlotBars, SetHarmonyChord,
                                      SetClipRegion };
@@ -48,6 +51,14 @@ struct EngineEvent
     [[nodiscard]] static EngineEvent setBpm (int bpm) noexcept       { return { Type::SetBpm, bpm, 0 }; }
     [[nodiscard]] static EngineEvent setPlaying (bool on) noexcept   { return { Type::SetPlaying, on ? 1 : 0, 0 }; }
     [[nodiscard]] static EngineEvent stop() noexcept                 { return { Type::SetPlaying, 2, 0 }; }
+    [[nodiscard]] static EngineEvent setLoopRange (int startBar, int endBar) noexcept
+    {
+        return { Type::SetLoopRange, startBar, endBar };
+    }
+    [[nodiscard]] static EngineEvent setPlayheadStep (int step) noexcept
+    {
+        return { Type::SetPlayheadStep, step, 0 };
+    }
     [[nodiscard]] static EngineEvent setTrackMask (int track, int mask) noexcept
     {
         return { Type::SetTrackMask, track, mask, 0 };

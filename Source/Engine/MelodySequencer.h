@@ -22,8 +22,7 @@ namespace mf
  * subir o motor de áudio.
  *
  * Gate por clipes: o padrão de um slot só soa nos compassos cobertos pela
- * máscara do slot (bit n = compasso n). Máscara 0 = "modo rascunho" (sem
- * clipes: toca sempre), a mesma regra da Bateria (ver clip::isBarAudible).
+ * máscara do slot (bit n = compasso n). Máscara 0 (sem clipes) significa silêncio.
  */
 class MelodySequencer
 {
@@ -73,7 +72,7 @@ public:
                      [static_cast<std::size_t> (pitch >> 6)] >> (pitch & 63)) & 1u) != 0;
     }
 
-    /** O slot soa neste compasso? (máscara 0 = rascunho = sempre) */
+    /** O slot soa neste compasso? */
     [[nodiscard]] bool isAudible (int slot, int bar) const noexcept
     {
         return isValidSlot (slot) && clip::isBarAudible (barMasks[static_cast<std::size_t> (slot)], bar);

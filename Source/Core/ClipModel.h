@@ -103,16 +103,22 @@ inline constexpr int kMaxClipOffsetMs = 3'600'000;
     return (bar + 1) % kPlaylistBars;
 }
 
-/**
- * A bateria está audível neste compasso?
- *   barMask == 0  -> "modo rascunho": ainda não há clipe de bateria, o padrão toca sempre
- *                    (editar o ritmo antes de arranjar continua dando retorno sonoro);
- *   barMask != 0  -> arranjo: só soa dentro de clipes de faixas de bateria.
- * Função pura e sem alocação: é chamada pela audio thread.
- */
+/** Avança normalmente e volta a loopStart ao alcançar o fim do intervalo. */
+[[nodiscard]] constexpr int nextBarInLoop (int bar, int loopStart, int loopEnd) noexcept
+{
+    if (loopStart < 0 || loopStart >= loopEnd || loopEnd > kPlaylistBars)
+        return nextBar (bar);
+
+    if (bar >= loopEnd - 1)
+        return loopStart;
+
+    return bar + 1;
+}
+
+/** O padrão está coberto por um clipe neste compasso? Máscara vazia significa silêncio. */
 [[nodiscard]] constexpr bool isBarAudible (int barMask, int bar) noexcept
 {
-    return barMask == 0 || (bar >= 0 && bar < kPlaylistBars && ((barMask >> bar) & 1) != 0);
+    return barMask != 0 && bar >= 0 && bar < kPlaylistBars && ((barMask >> bar) & 1) != 0;
 }
 } // namespace clip
 

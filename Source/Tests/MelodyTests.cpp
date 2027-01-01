@@ -259,10 +259,10 @@ private:
             expect (! seq.isAudible (-1, 0));
         }
 
-        beginTest ("Bar gating: mask 0 = draft (always), otherwise only the covered bars");
+        beginTest ("Bar gating: a melody only sounds inside playlist clips");
         {
             MelodySequencer seq;
-            expect (seq.isAudible (0, 0) && seq.isAudible (0, 15));               // rascunho
+            expect (! seq.isAudible (0, 0) && ! seq.isAudible (0, 15));            // sem clipes
 
             seq.setBars (0, 0b1100);                                              // compassos 2 e 3
             expect (! seq.isAudible (0, 0));
@@ -270,7 +270,7 @@ private:
             expect (seq.isAudible (0, 2));
             expect (seq.isAudible (0, 3));
             expect (! seq.isAudible (0, 4));
-            expect (seq.isAudible (1, 0));                                        // outro slot continua em rascunho
+            expect (! seq.isAudible (1, 0));                                      // outro slot também não tem clipes
 
             seq.setBars (0, 0xFFFFFF);                                            // bits extras são descartados
             expectEquals (seq.getBars (0), (1 << kPlaylistBars) - 1);

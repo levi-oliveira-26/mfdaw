@@ -192,6 +192,7 @@ private:
             seq.setChord (0, 1, false, 55, 59, 62);                         // desligado
             seq.setChord (0, 2, true, 57, 60, 64);
             seq.setChord (0, 3, true, 53, 57, 60);
+            seq.setBars (0, (1 << kPlaylistBars) - 1);
 
             expect (notesInBar (seq, 0, 0) == std::vector<int> ({ 48, 52, 55 }));
             expect (notesInBar (seq, 0, 1).empty());                        // cartão 1 desligado
@@ -201,13 +202,13 @@ private:
             expect (notesInBar (seq, 0, 15) == std::vector<int> ({ 53, 57, 60 }));
         }
 
-        beginTest ("Bar gating: mask 0 = draft (always), otherwise only covered bars");
+        beginTest ("Bar gating: chords only sound inside playlist clips");
         {
             HarmonySequencer seq;
             seq.setChord (0, 0, true, 48, 52, 55);
 
-            expect (! notesInBar (seq, 0, 0).empty());                      // rascunho
-            expect (! notesInBar (seq, 0, 8).empty());
+            expect (notesInBar (seq, 0, 0).empty());                       // sem clipes
+            expect (notesInBar (seq, 0, 8).empty());
 
             seq.setBars (0, 0b1);                                           // só o compasso 0
             expect (! notesInBar (seq, 0, 0).empty());

@@ -44,6 +44,14 @@ public:
                                    fullPeak,
                                    fullPeak * 0.01f);
 
+        beginTest ("Drum playback requires a playlist clip and obeys mute/solo");
+        expectEquals (measureKickPeak (127, false), 0.0f);
+        expectEquals (measureKickPeak (127, true, true), 0.0f);
+        expect (measureKickPeak (127, true, false, true) > 0.0f);
+
+        beginTest ("Seeking to a clipped bar starts the pattern at that bar");
+        expect (emitsKickAtBar (4));
+
         beginTest ("Custom sample atomic swaps remain race-free under writer stress");
         expect (stressSampleSwaps ());
 
@@ -151,6 +159,8 @@ private:
         MainProcessor processor;
         processor.prepareToPlay (sampleRate, 512);
         auto& state = processor.getProjectState();
+        const int drumTrack = state.addTrack (TrackType::Drum);
+        state.addClip (drumTrack, 0, 1);
         state.setBpm (120);
         state.setSwingAmount (swing);
 
@@ -189,14 +199,45 @@ private:
         return noteOffsets;
     }
 
-    static float measureKickPeak (int velocity)
+    static bool emitsKickAtBar (int bar)
     {
         MainProcessor processor;
         processor.prepareToPlay (44100.0, 512);
-        processor.getProjectState().setStepVelocity (0, 0, velocity);
-        if (! processor.getProjectState().isStepActive (0, 0))
-            processor.getProjectState().toggleStep (0, 0);
-        processor.getProjectState().setPlaying (true);
+        auto& state = processor.getProjectState();
+        const int drumTrack = state.addTrack (TrackType::Drum);
+        state.addClip (drumTrack, bar, 1);
+        if (! state.isStepActive (0, 0))
+            state.toggleStep (0, 0);
+        processor.setPlayheadStep (bar * kStepsPerBar);
+        state.setPlaying (true);
+
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        processor.processBlock (buffer, midi);
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn() && metadata.getMessage().getNoteNumber() == 36)
+                return true;
+
+        return false;
+    }
+
+    static float measureKickPeak (int velocity, bool withClip = true, bool muted = false, bool solo = false)
+    {
+        MainProcessor processor;
+        processor.prepareToPlay (44100.0, 512);
+        auto& state = processor.getProjectState();
+        const int drumTrack = state.addTrack (TrackType::Drum);
+        if (withClip)
+            state.addClip (drumTrack, 0, 1);
+        if (auto track = state.getTrackById (drumTrack))
+        {
+            track->setMuted (muted);
+            track->setSolo (solo);
+        }
+        state.setStepVelocity (0, 0, velocity);
+        if (! state.isStepActive (0, 0))
+            state.toggleStep (0, 0);
+        state.setPlaying (true);
 
         juce::AudioBuffer<float> buffer (2, 512);
         juce::MidiBuffer midi;
