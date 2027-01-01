@@ -69,6 +69,25 @@ namespace clip
     return isValidRange (startBar, lengthBars) ? (((1 << lengthBars) - 1) << startBar) : 0;
 }
 
+/** Passos (1/16 de compasso) -> milissegundos no BPM dado (4/4), arredondado; aceita passos negativos. */
+[[nodiscard]] constexpr int stepsToMs (int steps, int bpm) noexcept
+{
+    if (bpm < 1)
+        return 0;
+
+    const int magnitude = ((steps < 0 ? -steps : steps) * 15000 + bpm / 2) / bpm;
+    return steps < 0 ? -magnitude : magnitude;
+}
+
+/** Grava início/fim (em passos) no clipe, mantendo startBar/lengthBars (compassos que ele cobre) em sincronia. */
+constexpr void assignSteps (ClipData& c, int startStep, int endStep) noexcept
+{
+    c.startStep = startStep;
+    c.lengthSteps = endStep - startStep;
+    c.startBar = startStep / kStepsPerBar;
+    c.lengthBars = (endStep + kStepsPerBar - 1) / kStepsPerBar - c.startBar;
+}
+
 /** Limite do trim: um áudio tem no máximo 1 hora (TakeModel). */
 inline constexpr int kMaxClipOffsetMs = 3'600'000;
 

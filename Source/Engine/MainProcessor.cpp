@@ -364,8 +364,8 @@ void MainProcessor::pushClipRegions()
                         break;
                     }
 
-                const int startStep = clip.startBar * kStepsPerBar;
-                const int endStep = (clip.startBar + clip.lengthBars) * kStepsPerBar;
+                const int startStep = clip.startStep;   // resolução de passo (1/16 de compasso)
+                const int endStep = clip.endStep();
                 post (EngineEvent::setClipRegion (slot, regionIndex, startStep, endStep, takeIndex, clip.offsetMs));
                 ++regionIndex;
                 if (regionIndex >= TakePlayer::kMaxRegionsPerSlot)
