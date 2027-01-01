@@ -248,6 +248,20 @@ public:
     [[nodiscard]] bool canTrimClipStart (int trackId, int clipId, int newStartBar) const;
     /** Divide o clipe em atBar (start < atBar < fim) em dois, ligados ao mesmo áudio. UM passo de undo. Devolve o id do novo clipe ou -1. */
     int splitClip (int trackId, int clipId, int atBar);
+
+    // --- Trim, divisão e movimento POR PASSO (Slice 12) ---
+    // Passos absolutos na Playlist (compasso*16 + passo). Clipes de ÁUDIO (Voz/Amostra) aceitam qualquer
+    // passo; clipes de padrão (Bateria/Harmonia/Melodia) só múltiplos de 16 (linha de compasso).
+    // Cada operação é UM passo de undo; false/-1 = inválido e nada muda. O áudio acompanha em
+    // milissegundos exatos (offsetMs), então mudar o BPM depois não desalinha o trecho escolhido.
+    bool trimClipStartStep (int trackId, int clipId, int newStartStep);
+    bool trimClipEndStep (int trackId, int clipId, int newEndStep);
+    int splitClipAtStep (int trackId, int clipId, int atStep);
+    /** Move o clipe inteiro (mesma duração, mesmo trecho de áudio) para começar em newStartStep. */
+    bool moveClipToStep (int trackId, int clipId, int newStartStep);
+    [[nodiscard]] bool canTrimClipStartStep (int trackId, int clipId, int newStartStep) const;
+    [[nodiscard]] bool canTrimClipEndStep (int trackId, int clipId, int newEndStep) const;
+    [[nodiscard]] bool canMoveClipToStep (int trackId, int clipId, int newStartStep) const;
     /** Vincula um clipe de Voz a um take da mesma faixa; -1 remove o vínculo. */
     bool setClipTake (int trackId, int clipId, int takeId);
     /** Clipes da faixa em ordem crescente de início (vazio se a faixa não existe). */
@@ -350,7 +364,11 @@ private:
 
     /** Próximo takeId (monotônico, único em toda a Playlist). */
     int allocateTakeId();
-    bool evaluateTrim (int trackId, int clipId, int newStartBar, int& newOffsetMs, bool& isAudio) const;
+    struct StepEdit { int startStep { 0 }; int lengthSteps { 0 }; int offsetMs { 0 }; bool isAudio { false }; };
+    [[nodiscard]] juce::ValueTree findClipNode (int trackId, int clipId) const;
+    /** Resultado de levar o clipe para [newStartStep,newEndStep) (aparando): false se inválido. */
+    [[nodiscard]] bool evaluateClipSteps (int trackId, int clipId, int newStartStep, int newEndStep, StepEdit& out) const;
+    bool applyClipSteps (int trackId, int clipId, int newStartStep, int newEndStep);
 
     /** Nó PLAYLIST_TRACK do id (inválido se não existir). */
     [[nodiscard]] juce::ValueTree findTrackNode (int trackId) const;

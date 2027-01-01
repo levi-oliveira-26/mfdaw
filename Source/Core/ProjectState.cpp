@@ -334,6 +334,7 @@ void ProjectState::sanitizePlaylist()
             }
 
             valid = valid && clip::isValidStepRange (startStep, lengthSteps);
+
             for (const auto& other : kept)
                 if (valid && clip::overlapsSteps (startStep, lengthSteps, other.startStep, other.lengthSteps))
                     valid = false;
@@ -786,130 +787,180 @@ bool ProjectState::setClipRange (int trackId, int clipId, int startBar, int leng
 }
 
 
-bool ProjectState::evaluateTrim (int trackId, int clipId, int newStartBar, int& newOffsetMs, bool& isAudio) const
+juce::ValueTree ProjectState::findClipNode (int trackId, int clipId) const
 {
     const auto trackNode = findTrackNode (trackId);
-    if (! trackNode.isValid())
-        return false;
-
     for (int c = 0; c < trackNode.getNumChildren(); ++c)
     {
         const auto node = trackNode.getChild (c);
-        if (! node.hasType (IDs::clip) || static_cast<int> (node.getProperty (IDs::clipId, -1)) != clipId)
-            continue;
-
-        const int start = static_cast<int> (node.getProperty (IDs::startBar, 0));
-        const int end = start + static_cast<int> (node.getProperty (IDs::lengthBars, 0));
-        if (clipStartStep (node) != start * kStepsPerBar
-            || clipLengthSteps (node) != (end - start) * kStepsPerBar)
-            return false;
-        if (newStartBar == start || newStartBar < 0 || newStartBar > end - kMinClipBars)
-            return false;
-        if (! canPlaceClip (trackId, newStartBar, end - newStartBar, clipId))
-            return false;   // abrir para a esquerda não invade o clipe vizinho
-
-        const int takeId = static_cast<int> (node.getProperty (IDs::takeId, -1));
-        isAudio = takeId >= 0;
-        newOffsetMs = 0;
-
-        if (isAudio)
-        {
-            newOffsetMs = static_cast<int> (node.getProperty (IDs::clipOffsetMs, 0))
-                          + (newStartBar - start) * clip::barDurationMs (getBpm());
-            if (newOffsetMs < 0)
-                return false;   // não dá para abrir antes do começo do áudio
-
-            for (const auto& t : getTakes (trackId))
-                if (t.id == takeId && newOffsetMs >= static_cast<int> (t.durationSeconds * 1000.0))
-                    return false;   // cortaria tudo: o clipe ficaria sem som
-        }
-
-        return true;
+        if (node.hasType (IDs::clip) && static_cast<int> (node.getProperty (IDs::clipId, -1)) == clipId)
+            return node;
     }
 
-    return false;
+    return {};
+}
+
+bool ProjectState::evaluateClipSteps (int trackId, int clipId, int newStartStep, int newEndStep, StepEdit& out) const
+{
+    const auto node = findClipNode (trackId, clipId);
+    if (! node.isValid())
+        return false;
+
+    const int oldStart = clipStartStep (node);
+    const int newLength = newEndStep - newStartStep;
+    const int takeId = static_cast<int> (node.getProperty (IDs::takeId, -1));
+    const bool isAudio = takeId >= 0;
+
+    if (! clip::isValidStepRange (newStartStep, newLength))
+        return false;
+    if (newStartStep == oldStart && newLength == clipLengthSteps (node))
+        return false;   // nada a fazer
+    if (! isAudio && (newStartStep % kStepsPerBar != 0 || newLength % kStepsPerBar != 0))
+        return false;   // clipes de padrão só andam de compasso em compasso
+    if (! canPlaceClipAtStep (trackId, newStartStep, newLength, clipId))
+        return false;   // não invade o clipe vizinho
+
+    out = { newStartStep, newLength, 0, isAudio };
+
+    if (isAudio)
+    {
+        out.offsetMs = static_cast<int> (node.getProperty (IDs::clipOffsetMs, 0))
+                       + clip::stepsToMs (newStartStep - oldStart, getBpm());
+        if (out.offsetMs < 0)
+            return false;   // não dá para abrir antes do começo do áudio
+
+        for (const auto& t : getTakes (trackId))
+            if (t.id == takeId && out.offsetMs >= static_cast<int> (t.durationSeconds * 1000.0))
+                return false;   // cortaria tudo: o clipe ficaria sem som
+    }
+
+    return true;
+}
+
+bool ProjectState::applyClipSteps (int trackId, int clipId, int newStartStep, int newEndStep)
+{
+    StepEdit edit;
+    if (! evaluateClipSteps (trackId, clipId, newStartStep, newEndStep, edit))
+        return false;
+
+    auto node = findClipNode (trackId, clipId);
+    undoManager.beginNewTransaction();
+    setClipStepRange (node, edit.startStep, edit.lengthSteps, &undoManager);
+    if (edit.isAudio)
+    {
+        if (edit.offsetMs > 0)
+            node.setProperty (IDs::clipOffsetMs, edit.offsetMs, &undoManager);
+        else
+            node.removeProperty (IDs::clipOffsetMs, &undoManager);
+    }
+
+    return true;
 }
 
 bool ProjectState::canTrimClipStart (int trackId, int clipId, int newStartBar) const
 {
-    int offset = 0;
-    bool audio = false;
-    return evaluateTrim (trackId, clipId, newStartBar, offset, audio);
+    const auto node = findClipNode (trackId, clipId);
+    StepEdit unused;
+    return node.isValid()
+           && evaluateClipSteps (trackId, clipId, newStartBar * kStepsPerBar,
+                                 clipStartStep (node) + clipLengthSteps (node), unused);
 }
 
 bool ProjectState::trimClipStart (int trackId, int clipId, int newStartBar)
 {
-    int newOffset = 0;
-    bool isAudio = false;
-    if (! evaluateTrim (trackId, clipId, newStartBar, newOffset, isAudio))
+    const auto node = findClipNode (trackId, clipId);
+    return node.isValid()
+           && applyClipSteps (trackId, clipId, newStartBar * kStepsPerBar, clipStartStep (node) + clipLengthSteps (node));
+}
+
+bool ProjectState::canTrimClipStartStep (int trackId, int clipId, int newStartStep) const
+{
+    const auto node = findClipNode (trackId, clipId);
+    StepEdit unused;
+    return node.isValid()
+           && evaluateClipSteps (trackId, clipId, newStartStep, clipStartStep (node) + clipLengthSteps (node), unused);
+}
+
+bool ProjectState::trimClipStartStep (int trackId, int clipId, int newStartStep)
+{
+    const auto node = findClipNode (trackId, clipId);
+    return node.isValid()
+           && applyClipSteps (trackId, clipId, newStartStep, clipStartStep (node) + clipLengthSteps (node));
+}
+
+bool ProjectState::canTrimClipEndStep (int trackId, int clipId, int newEndStep) const
+{
+    const auto node = findClipNode (trackId, clipId);
+    StepEdit unused;
+    return node.isValid() && evaluateClipSteps (trackId, clipId, clipStartStep (node), newEndStep, unused);
+}
+
+bool ProjectState::trimClipEndStep (int trackId, int clipId, int newEndStep)
+{
+    const auto node = findClipNode (trackId, clipId);
+    return node.isValid() && applyClipSteps (trackId, clipId, clipStartStep (node), newEndStep);
+}
+
+bool ProjectState::canMoveClipToStep (int trackId, int clipId, int newStartStep) const
+{
+    const auto node = findClipNode (trackId, clipId);
+    if (! node.isValid() || newStartStep == clipStartStep (node))
         return false;
 
-    auto trackNode = findTrackNode (trackId);
-    for (int c = 0; c < trackNode.getNumChildren(); ++c)
-    {
-        auto node = trackNode.getChild (c);
-        if (! node.hasType (IDs::clip) || static_cast<int> (node.getProperty (IDs::clipId, -1)) != clipId)
-            continue;
+    const bool isAudio = static_cast<int> (node.getProperty (IDs::takeId, -1)) >= 0;
+    return (isAudio || newStartStep % kStepsPerBar == 0)
+           && canPlaceClipAtStep (trackId, newStartStep, clipLengthSteps (node), clipId);
+}
 
-        const int end = static_cast<int> (node.getProperty (IDs::startBar, 0)) + static_cast<int> (node.getProperty (IDs::lengthBars, 0));
-        undoManager.beginNewTransaction();
-        setClipStepRange (node, newStartBar * kStepsPerBar, (end - newStartBar) * kStepsPerBar, &undoManager);
-        if (isAudio)
-        {
-            if (newOffset > 0)
-                node.setProperty (IDs::clipOffsetMs, newOffset, &undoManager);
-            else
-                node.removeProperty (IDs::clipOffsetMs, &undoManager);
-        }
-        return true;
-    }
+bool ProjectState::moveClipToStep (int trackId, int clipId, int newStartStep)
+{
+    if (! canMoveClipToStep (trackId, clipId, newStartStep))
+        return false;
 
-    return false;
+    auto node = findClipNode (trackId, clipId);
+    undoManager.beginNewTransaction();
+    setClipStepRange (node, newStartStep, clipLengthSteps (node), &undoManager);   // o trecho de áudio não muda
+    return true;
 }
 
 int ProjectState::splitClip (int trackId, int clipId, int atBar)
 {
-    auto trackNode = findTrackNode (trackId);
-    if (! trackNode.isValid())
+    return splitClipAtStep (trackId, clipId, atBar * kStepsPerBar);
+}
+
+int ProjectState::splitClipAtStep (int trackId, int clipId, int atStep)
+{
+    auto node = findClipNode (trackId, clipId);
+    if (! node.isValid())
         return -1;
 
-    for (int c = 0; c < trackNode.getNumChildren(); ++c)
+    const int start = clipStartStep (node);
+    const int end = start + clipLengthSteps (node);
+    if (atStep <= start || atStep >= end)
+        return -1;
+
+    const bool isAudio = static_cast<int> (node.getProperty (IDs::takeId, -1)) >= 0;
+    if (! isAudio && atStep % kStepsPerBar != 0)
+        return -1;   // clipes de padrão só se dividem na linha de um compasso
+
+    const int newId = allocateClipId();
+    juce::ValueTree second (IDs::clip);
+    second.setProperty (IDs::clipId, newId, nullptr);
+    setClipStepRange (second, atStep, end - atStep, nullptr);
+    if (isAudio)
     {
-        auto node = trackNode.getChild (c);
-        if (! node.hasType (IDs::clip) || static_cast<int> (node.getProperty (IDs::clipId, -1)) != clipId)
-            continue;
-
-        const int start = static_cast<int> (node.getProperty (IDs::startBar, 0));
-        const int end = start + static_cast<int> (node.getProperty (IDs::lengthBars, 0));
-        if (clipStartStep (node) != start * kStepsPerBar
-            || clipLengthSteps (node) != (end - start) * kStepsPerBar)
-            return -1;
-        if (atBar <= start || atBar >= end)
-            return -1;
-
-        const bool isAudio = node.hasProperty (IDs::takeId) && static_cast<int> (node.getProperty (IDs::takeId, -1)) >= 0;
-        const int newId = allocateClipId();
-
-        juce::ValueTree second (IDs::clip);
-        second.setProperty (IDs::clipId, newId, nullptr);
-        setClipStepRange (second, atBar * kStepsPerBar, (end - atBar) * kStepsPerBar, nullptr);
-        if (isAudio)
-        {
-            second.setProperty (IDs::takeId, node.getProperty (IDs::takeId), nullptr);
-            // O 2º clipe continua o áudio exatamente de onde o 1º parou.
-            const int offset = static_cast<int> (node.getProperty (IDs::clipOffsetMs, 0))
-                               + (atBar - start) * clip::barDurationMs (getBpm());
-            if (offset > 0)
-                second.setProperty (IDs::clipOffsetMs, juce::jmin (offset, clip::kMaxClipOffsetMs), nullptr);
-        }
-
-        undoManager.beginNewTransaction();
-        setClipStepRange (node, start * kStepsPerBar, (atBar - start) * kStepsPerBar, &undoManager);
-        trackNode.appendChild (second, &undoManager);
-        return newId;
+        second.setProperty (IDs::takeId, node.getProperty (IDs::takeId), nullptr);
+        // O 2º clipe continua o áudio exatamente de onde o 1º parou.
+        const int offset = static_cast<int> (node.getProperty (IDs::clipOffsetMs, 0))
+                           + clip::stepsToMs (atStep - start, getBpm());
+        if (offset > 0)
+            second.setProperty (IDs::clipOffsetMs, juce::jmin (offset, clip::kMaxClipOffsetMs), nullptr);
     }
 
-    return -1;
+    undoManager.beginNewTransaction();
+    setClipStepRange (node, start, atStep - start, &undoManager);
+    findTrackNode (trackId).appendChild (second, &undoManager);
+    return newId;
 }
 
 bool ProjectState::setClipTake (int trackId, int clipId, int takeId)
