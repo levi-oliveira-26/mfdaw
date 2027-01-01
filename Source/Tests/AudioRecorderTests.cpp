@@ -88,7 +88,7 @@ public:
         file.deleteFile();
 
         beginTest ("Recorder keeps ten seconds of ring-buffer capacity at supported sample rates");
-        for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0, 384000.0 })
         {
             AudioRecorder rateRecorder (rate);
             rateRecorder.prepare (rate, 512);
