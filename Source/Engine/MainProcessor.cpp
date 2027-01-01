@@ -419,20 +419,26 @@ void MainProcessor::pushMelodyState()
     }
 }
 
+int MainProcessor::effectiveGainPermille (const TrackModel& track, bool anyTrackSolo) const
+{
+    return mix::effectiveGainPermille (fader::gainToPermille (fader::toGain (track.getGain())),
+                                       track.isMuted(), track.isSolo(), anyTrackSolo);
+}
+
 void MainProcessor::pushPlaylistState()
 {
     const int numTracks = projectState.getNumTracks();
 
     // Todos os slots são reenviados: ao remover uma faixa do meio, os slots
     // seguintes "sobem" e a engine precisa enxergar a nova ordem.
+    const bool anySolo = projectState.anyTrackSolo();
+
     for (int slot = 0; slot < kMaxPlaylistTracks; ++slot)
     {
         const auto track = slot < numTracks ? projectState.getTrackByIndex (slot) : nullptr;
 
         post (EngineEvent::setTrackType (slot, track != nullptr ? static_cast<int> (track->getType()) : -1));
-        post (EngineEvent::setTrackGain (slot, track != nullptr
-                                                   ? fader::gainToPermille (fader::toGain (track->getGain()))
-                                                   : 1000));
+        post (EngineEvent::setTrackGain (slot, track != nullptr ? effectiveGainPermille (*track, anySolo) : 1000));
     }
 
     pushMelodyState();        // slots mudam de lugar: notas de Melodia acompanham
@@ -502,11 +508,19 @@ void MainProcessor::valueTreePropertyChanged (juce::ValueTree& changedTree, cons
         // Fader pré-mix arrastado (ou desfeito): só o slot afetado viaja pela fila.
         const int slot = changedTree.getParent().indexOf (changedTree);
 
-        if (property == IDs::gain && slot >= 0 && slot < kMaxPlaylistTracks)
+        if ((property == IDs::gain || property == IDs::trackMuted) && slot >= 0 && slot < kMaxPlaylistTracks)
         {
-            const float position = static_cast<float> (changedTree.getProperty (IDs::gain,
-                                                                                static_cast<double> (fader::kDefaultPosition)));
-            post (EngineEvent::setTrackGain (slot, fader::gainToPermille (fader::toGain (position))));
+            // Fader ou Mudo: só o slot afetado viaja pela fila (o Mudo também entra no ganho efetivo).
+            if (const auto track = projectState.getTrackByIndex (slot))
+                post (EngineEvent::setTrackGain (slot, effectiveGainPermille (*track, projectState.anyTrackSolo())));
+        }
+        else if (property == IDs::trackSolo)
+        {
+            // Solo muda o que TODAS as outras faixas fazem: reenvia o ganho efetivo de cada slot.
+            const bool anySolo = projectState.anyTrackSolo();
+            for (int s = 0; s < projectState.getNumTracks() && s < kMaxPlaylistTracks; ++s)
+                if (const auto track = projectState.getTrackByIndex (s))
+                    post (EngineEvent::setTrackGain (s, effectiveGainPermille (*track, anySolo)));
         }
         else if (property == IDs::chordMask)
             pushHarmonySlot (slot);   // cartão ligado/desligado (inclui undo/redo)

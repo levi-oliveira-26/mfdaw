@@ -9,6 +9,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include "Core/ProjectState.h"
+#include "Core/TrackMix.h"
 #include "Core/SpscQueue.h"
 #include "Engine/DrumVoice.h"
 #include "Engine/AudioRecorder.h"
@@ -256,6 +257,9 @@ private:
     master::ParamSmoother masterBrightnessSmoother;
     juce::dsp::Reverb masterReverb;
     void applyMasterReverb (const master::ReverbSettings& settings) noexcept;
+
+    /** Ganho que a engine deve usar para a faixa: fader, ou 0 se Mudo/Solo a silenciam (MESSAGE THREAD). */
+    [[nodiscard]] int effectiveGainPermille (const TrackModel& track, bool anyTrackSolo) const;
 
     // Canal Audio -> UI.
     std::atomic<int> playheadStep { -1 };

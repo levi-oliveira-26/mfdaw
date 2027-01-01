@@ -674,6 +674,17 @@ std::unique_ptr<TrackModel> ProjectState::getTrackByIndex (int index)
     return TrackModel::create (playlist.getChild (index), &undoManager);
 }
 
+bool ProjectState::anyTrackSolo() const
+{
+    const auto playlist = tree.getChildWithName (IDs::playlist);
+
+    for (int i = 0; i < playlist.getNumChildren(); ++i)
+        if (static_cast<bool> (playlist.getChild (i).getProperty (IDs::trackSolo, false)))
+            return true;
+
+    return false;
+}
+
 std::unique_ptr<TrackModel> ProjectState::getTrackById (int trackId)
 {
     return getTrackByIndex (indexOfTrack (trackId));

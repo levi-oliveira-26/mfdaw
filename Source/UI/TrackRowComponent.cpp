@@ -9,6 +9,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include "Core/FaderScale.h"
+#include "Core/TrackMix.h"
 #include "UI/TrackPresentation.h"
 #include "UI/Theme.h"
 
@@ -70,6 +71,33 @@ TrackRowComponent::TrackRowComponent (ProjectState& stateToUse, const TrackModel
     };
     addAndMakeVisible (actionButton);
 
+    // ----- Mudo / Solo (como numa mesa de mixagem) -----
+    const auto styleToggle = [] (juce::TextButton& button, const juce::String& text, juce::uint32 onColour, juce::uint32 onText)
+    {
+        button.setButtonText (text);
+        button.setClickingTogglesState (false);   // o estado vem do ProjectState (refreshFromState)
+        button.setColour (juce::TextButton::buttonColourId, theme::col (theme::kBgDeep));
+        button.setColour (juce::TextButton::buttonOnColourId, theme::col (onColour));
+        button.setColour (juce::TextButton::textColourOffId, theme::col (theme::kTextMuted));
+        button.setColour (juce::TextButton::textColourOnId, theme::col (onText));
+    };
+    styleToggle (muteButton, theme::txt ("M"), theme::kStateMute, theme::kTextPrimary);
+    styleToggle (soloButton, theme::txt ("S"), theme::kTextPrimary, theme::kBgDeep);
+    muteButton.setTooltip (theme::txt ("Mudo: silencia esta faixa"));
+    soloButton.setTooltip (theme::txt ("Solo: toca só as faixas em solo"));
+    muteButton.onClick = [this]
+    {
+        if (auto track = state.getTrackById (trackId))
+            track->setMuted (! track->isMuted());
+    };
+    soloButton.onClick = [this]
+    {
+        if (auto track = state.getTrackById (trackId))
+            track->setSolo (! track->isSolo());
+    };
+    addAndMakeVisible (muteButton);
+    addAndMakeVisible (soloButton);
+
     // ----- Remover faixa -----
     removeButton.setButtonText (theme::txt ("×"));
     removeButton.onClick = [this] { state.removeTrack (trackId); };   // a Playlist reconstrói de forma assíncrona
@@ -87,6 +115,10 @@ void TrackRowComponent::refreshFromState()
     const auto name = track->getName();
     if (nameLabel.getText() != name)
         nameLabel.setText (name, juce::dontSendNotification);
+
+    muteButton.setToggleState (track->isMuted(), juce::dontSendNotification);
+    soloButton.setToggleState (track->isSolo(), juce::dontSendNotification);
+    silenced = ! mix::isAudible (track->isMuted(), track->isSolo(), state.anyTrackSolo());
 
     const double gain = static_cast<double> (track->getGain());
     if (fader.getValue() != gain)
@@ -214,7 +246,7 @@ void TrackRowComponent::paint (juce::Graphics& g)
         const bool isDragged = dragMode != DragMode::None && c.id == dragOriginal.id;
         const auto rect = clipBounds (isDragged ? dragPreview : c);
 
-        g.setColour (accent.withAlpha (isDragged ? 1.0f : 0.85f));
+        g.setColour (accent.withAlpha (silenced ? 0.3f : (isDragged ? 1.0f : 0.85f)));   // esmaecido = não soa
         g.fillRect (rect);
 
         if (hasAudioClips())
@@ -283,6 +315,10 @@ void TrackRowComponent::resized()
 
     auto top = inner.removeFromTop (kMinTouch);
     removeButton.setBounds (top.removeFromRight (kMinTouch));
+    top.removeFromRight (kGrid);
+    soloButton.setBounds (top.removeFromRight (kMinTouch));
+    top.removeFromRight (kGrid);
+    muteButton.setBounds (top.removeFromRight (kMinTouch));
     top.removeFromRight (kGrid);
     nameLabel.setBounds (top);
 

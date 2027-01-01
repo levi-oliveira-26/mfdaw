@@ -83,6 +83,8 @@ namespace IDs
     inline const juce::Identifier trackId       { "trackId" };       // id estável (nunca reutilizado)
     inline const juce::Identifier trackType     { "trackType" };     // ver enum TrackType
     inline const juce::Identifier gain          { "gain" };          // posição do fader pré-mix 0..1
+    inline const juce::Identifier trackMuted    { "muted" };         // Mudo da faixa (bool; ausente = false)
+    inline const juce::Identifier trackSolo     { "solo" };          // Solo da faixa (bool; ausente = false)
     inline const juce::Identifier nextTrackId   { "nextTrackId" };   // contador monotônico (nó PLAYLIST)
 
     // --- Clipes da Playlist (filhos de PLAYLIST_TRACK); startBar é compartilhado ---
@@ -219,6 +221,9 @@ public:
     [[nodiscard]] int indexOfTrack (int trackId) const;
     [[nodiscard]] std::unique_ptr<TrackModel> getTrackByIndex (int index);
     [[nodiscard]] std::unique_ptr<TrackModel> getTrackById (int trackId);
+
+    /** Alguma faixa está em Solo? (o Solo muda o que as OUTRAS faixas fazem). */
+    [[nodiscard]] bool anyTrackSolo() const;
 
     // --- Clipes (Slice 02) ---
     // Os clipes são validados em passos de 1/16, sem sobreposição dentro da faixa.

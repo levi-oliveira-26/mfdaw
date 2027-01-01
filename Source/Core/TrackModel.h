@@ -48,6 +48,12 @@ public:
     [[nodiscard]] juce::String getName() const;
     void setName (const juce::String& newName);
 
+    /** Mudo / Solo da faixa (regra de áudio em Core/TrackMix.h). */
+    [[nodiscard]] bool isMuted() const;
+    [[nodiscard]] bool isSolo() const;
+    void setMuted (bool shouldMute);
+    void setSolo (bool shouldSolo);
+
     /** Posição do fader pré-mix (0..1). Ver Core/FaderScale.h. */
     [[nodiscard]] float getGain() const;
     void setGain (float faderPosition);

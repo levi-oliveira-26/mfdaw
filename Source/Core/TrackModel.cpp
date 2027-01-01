@@ -62,6 +62,44 @@ void TrackModel::setName (const juce::String& newName)
     node.setProperty (IDs::name, trimmed, undoManager);
 }
 
+bool TrackModel::isMuted() const
+{
+    return static_cast<bool> (node.getProperty (IDs::trackMuted, false));
+}
+
+bool TrackModel::isSolo() const
+{
+    return static_cast<bool> (node.getProperty (IDs::trackSolo, false));
+}
+
+void TrackModel::setMuted (bool shouldMute)
+{
+    if (isMuted() == shouldMute)
+        return;
+
+    if (undoManager != nullptr)
+        undoManager->beginNewTransaction();   // cada clique é UM passo de undo
+
+    if (shouldMute)
+        node.setProperty (IDs::trackMuted, true, undoManager);
+    else
+        node.removeProperty (IDs::trackMuted, undoManager);   // ausente = false (projetos antigos idênticos)
+}
+
+void TrackModel::setSolo (bool shouldSolo)
+{
+    if (isSolo() == shouldSolo)
+        return;
+
+    if (undoManager != nullptr)
+        undoManager->beginNewTransaction();
+
+    if (shouldSolo)
+        node.setProperty (IDs::trackSolo, true, undoManager);
+    else
+        node.removeProperty (IDs::trackSolo, undoManager);
+}
+
 float TrackModel::getGain() const
 {
     return fader::clampPosition (static_cast<float> (node.getProperty (IDs::gain,

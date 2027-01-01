@@ -171,9 +171,14 @@ void PlaylistComponent::refreshRowForTrackNode (const juce::ValueTree& trackNode
     }
 }
 
-void PlaylistComponent::valueTreePropertyChanged (juce::ValueTree& changedTree, const juce::Identifier&)
+void PlaylistComponent::valueTreePropertyChanged (juce::ValueTree& changedTree, const juce::Identifier& property)
 {
-    if (changedTree.hasType (IDs::playlistTrack))
+    if (changedTree.hasType (IDs::playlistTrack) && (property == IDs::trackSolo || property == IDs::trackMuted))
+    {
+        for (auto* row : rows)   // o Solo de uma faixa muda o aspecto de todas as outras
+            row->refreshFromState();
+    }
+    else if (changedTree.hasType (IDs::playlistTrack))
         refreshRowForTrackNode (changedTree);
     else if (changedTree.hasType (IDs::clip))
         refreshRowForTrackNode (changedTree.getParent());   // mover / redimensionar (inclui undo)
