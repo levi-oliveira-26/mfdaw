@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -45,6 +46,7 @@ public:
     /** Posição do playhead em compassos, 0 <= bars < kPlaylistBars (fracionária). Barato:
      *  só repinta o overlay quando o pixel muda. Chamado pela message thread (timer da UI). */
     void setPlayheadBars (float bars);
+    void setTrackMeterLevels (const std::array<float, kMaxPlaylistTracks>& levels);
 
     void paint (juce::Graphics&) override;
     void resized() override;

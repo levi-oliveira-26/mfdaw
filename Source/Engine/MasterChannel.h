@@ -38,6 +38,18 @@ inline constexpr float kHighCrossoverHz = 3500.0f;
     return muted && ! solo;
 }
 
+struct LimitedSample
+{
+    float value { 0.0f };
+    bool clipped { false };
+};
+
+/** Detecta sobrecarga antes do limitador de segurança final. */
+[[nodiscard]] inline LimitedSample limitAndDetect (float input) noexcept
+{
+    return { std::clamp (input, -1.0f, 1.0f), input < -1.0f || input > 1.0f };
+}
+
 /**
  * EQ de 3 bandas (graves / médios / agudos) por divisão de 1 polo. Com brilho neutro a soma
  * das bandas reconstrói o sinal exatamente (low + mid + high == entrada).

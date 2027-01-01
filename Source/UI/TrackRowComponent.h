@@ -47,6 +47,7 @@ public:
 
     /** Relê nome, fader e clipes do ProjectState sem disparar callbacks. */
     void refreshFromState();
+    void setMeterLevel (float level);
 
     /** Chamado quando o botão de ação é clicado: (ação do domínio, trackId). */
     std::function<void (TrackAction, int)> onAction;
@@ -73,10 +74,14 @@ private:
 
     struct TakeVisual
     {
+        enum class State { Loading, Ready, Missing };
+
         int id { -1 };
         juce::String filePath;
+        juce::String cacheKey;
         juce::String label;
         std::array<float, 32> peaks {};
+        State state { State::Loading };
     };
 
     enum class DragMode { None, Move, ResizeLeft, ResizeRight };
@@ -87,6 +92,8 @@ private:
     [[nodiscard]] juce::Rectangle<float> clipBounds (const ClipData& c) const noexcept;
     void showClipMenu (int clipId, int clickedStep);
     void refreshTakeVisuals();
+    void waveformReady (int takeId, const juce::String& cacheKey,
+                        const std::array<float, 32>& peaks, bool valid);
     [[nodiscard]] const TakeVisual* findTakeVisual (int takeId) const noexcept;
 
     ProjectState& state;
@@ -101,6 +108,8 @@ private:
     DragMode dragMode { DragMode::None };
     ClipData dragOriginal;
     ClipData dragPreview;
+    ClipData invalidDragCandidate;
+    bool hasInvalidDragCandidate { false };
 
     juce::Label nameLabel;
     juce::Slider fader;
@@ -109,6 +118,8 @@ private:
     juce::TextButton muteButton;
     juce::TextButton soloButton;
     bool silenced { false };   // Mudo, ou outra faixa em Solo: os clipes aparecem esmaecidos
+    juce::Rectangle<int> meterArea;
+    float meterLevel { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackRowComponent)
 };

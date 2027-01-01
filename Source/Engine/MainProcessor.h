@@ -72,6 +72,21 @@ public:
 
     /** Passo (0..15) que acabou de ser disparado, ou -1 se parado. Thread-safe. */
     [[nodiscard]] int getPlayheadStep() const noexcept { return playheadStep.load (std::memory_order_relaxed); }
+    /** Pico suavizado do slot de Playlist (ordem atual das faixas), 0..1+. */
+    [[nodiscard]] float getTrackMeterLevel (int slot) const noexcept
+    {
+        return slot >= 0 && slot < kMaxPlaylistTracks
+                   ? trackMeterLevels[static_cast<std::size_t> (slot)].load (std::memory_order_relaxed)
+                   : 0.0f;
+    }
+    [[nodiscard]] float getMasterMeterLevel() const noexcept
+    {
+        return masterMeterLevel.load (std::memory_order_relaxed);
+    }
+    [[nodiscard]] bool consumeMasterClipIndicator() noexcept
+    {
+        return masterClipIndicator.exchange (false, std::memory_order_acq_rel);
+    }
 
     /** Eventos que não couberam na fila (diagnóstico; deveria ser sempre 0). */
     [[nodiscard]] std::uint32_t getDroppedEventCount() const noexcept { return droppedEvents.load (std::memory_order_relaxed); }
@@ -157,9 +172,8 @@ private:
     ProjectState projectState;
     SampleManager sampleManager;
     std::unique_ptr<AudioRecorder> audioRecorder;
-    // 8192 eventos (128 KiB): um ressincronismo completo (32 slots x 128 notas de Melodia
-    // + máscaras + velocities) cabe com folga.
-    SpscQueue<EngineEvent, 8192> uiToAudio;
+    // 32768 eventos: regiões de todos os slots mais notas, tipos e máscaras cabem no ressincronismo.
+    SpscQueue<EngineEvent, 32768> uiToAudio;
 
     // Estado exclusivo da audio thread (cópias locais; nunca acessadas pela UI).
     double sampleRate { 44100.0 };
@@ -244,6 +258,7 @@ private:
     std::array<std::array<juce::String, kMaxTakesPerTrack>, kMaxPlaylistTracks> takePaths {}; // message thread
     std::array<std::array<int, kMaxTakesPerTrack>, kMaxPlaylistTracks> takeLoadGeneration {}; // message thread
     std::vector<std::shared_ptr<TakeBuffer>> takeGraveyard; // message thread
+    std::array<int, kMaxPlaylistTracks> publishedClipRegionCounts {}; // message thread
     struct TakeLoadResult { int slot; int takeIndex; int generation; juce::String path; std::shared_ptr<TakeBuffer> buffer; };
     juce::ThreadPool takeLoaderPool { 1 };
     juce::CriticalSection takeLoadLock;
@@ -256,6 +271,9 @@ private:
     std::atomic<float> masterGain { 1.0f };
     std::atomic<float> masterBrightness { 0.5f };
     std::atomic<float> masterSpace { 0.0f };
+    std::array<std::atomic<float>, kMaxPlaylistTracks> trackMeterLevels {};
+    std::atomic<float> masterMeterLevel { 0.0f };
+    std::atomic<bool> masterClipIndicator { false };
 
     // Canal Master (DSP puro em Engine/MasterChannel.h): EQ de 3 bandas por canal + suavização de ganho/brilho.
     std::array<master::MasterEq, 2> masterEq {};

@@ -1,0 +1,21 @@
+name: Windows build and tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build plugin, standalone app, and tests
+        run: cmake --build build --config Release --target MFDaw_VST3 MFDaw_Standalone MFDawTests --parallel 1
+
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure

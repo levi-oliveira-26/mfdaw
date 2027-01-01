@@ -40,6 +40,11 @@ VoiceRecorderComponentView::VoiceRecorderComponentView (MainProcessor& processor
     countInLabel.setColour (juce::Label::textColourId, juce::Colour (theme::kBrandVoice));
     addAndMakeVisible (countInLabel);
 
+    diagnosticsLabel.setJustificationType (juce::Justification::centredLeft);
+    diagnosticsLabel.setFont (theme::makeFont (12.0f));
+    diagnosticsLabel.setColour (juce::Label::textColourId, juce::Colour (0xffffb74d));
+    addAndMakeVisible (diagnosticsLabel);
+
     startTimerHz (30);
 }
 
@@ -187,7 +192,9 @@ void VoiceRecorderComponentView::resized()
     area.removeFromTop (44);
     auto controls = area.removeFromTop (48);
     recordButton.setBounds (controls.removeFromRight (160));
-    countInLabel.setBounds (controls.removeFromRight (70));
+    countInLabel.setBounds (controls.removeFromRight (54));
+    controls.removeFromRight (8);
+    diagnosticsLabel.setBounds (controls);
     area.removeFromTop (16);
 
     vuArea = area.removeFromTop (42);
@@ -244,6 +251,22 @@ void VoiceRecorderComponentView::timerCallback()
 
     if (state.isRecording())
         countInLabel.setText (juce::String(), juce::dontSendNotification);
+
+    const auto diagnostics = recorder.getDiagnostics();
+    if (diagnostics.writeFailed)
+        diagnosticsLabel.setText (theme::txt ("Falha ao gravar o arquivo de áudio."),
+                                  juce::dontSendNotification);
+    else if (diagnostics.reconfiguredWhileRecording)
+        diagnosticsLabel.setText (theme::txt ("Taxa de áudio alterada durante a gravação."),
+                                  juce::dontSendNotification);
+    else if (diagnostics.hasOverflowed)
+        diagnosticsLabel.setText (theme::txt ("Áudio descartado: ")
+                                      + juce::String (static_cast<juce::int64> (diagnostics.droppedSampleFrames))
+                                      + theme::txt (" amostras."),
+                                  juce::dontSendNotification);
+    else
+        diagnosticsLabel.setText ({}, juce::dontSendNotification);
+
     repaint();
 }
 } // namespace mf

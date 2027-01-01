@@ -136,7 +136,16 @@ target_link_libraries(MFDawTests PRIVATE
     juce::juce_gui_extra
     juce::juce_recommended_config_flags)
 
-add_test(NAME MFDaw_Rhythm_Tests COMMAND MFDawTests)
+add_test(NAME MFDaw_Rhythm_Tests COMMAND MFDawTests Rhythm)
+add_test(NAME MFDaw_Voice_Tests COMMAND MFDawTests Voice)
+add_test(NAME MFDaw_Playlist_Tests COMMAND MFDawTests Playlist)
+add_test(NAME MFDaw_Clips_Tests COMMAND MFDawTests Clips)
+add_test(NAME MFDaw_Harmony_Tests COMMAND MFDawTests Harmony)
+add_test(NAME MFDaw_Melody_Tests COMMAND MFDawTests Melody)
+add_test(NAME MFDaw_Sample_Tests COMMAND MFDawTests Samples)
+add_test(NAME MFDaw_Mixer_Tests COMMAND MFDawTests Mixer)
+add_test(NAME MFDaw_Engine_Tests COMMAND MFDawTests Engine)
+add_test(NAME MFDaw_Takes_Tests COMMAND MFDawTests Takes)
 
 target_link_libraries(MFDaw
     PRIVATE

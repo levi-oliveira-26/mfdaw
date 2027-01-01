@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 #include "Core/ClipModel.h"
@@ -22,7 +23,7 @@ class TakePlayer
 {
 public:
     static constexpr int kSlots = kMaxPlaylistTracks;
-    static constexpr int kMaxRegionsPerSlot = kPlaylistBars;
+    static constexpr int kMaxRegionsPerSlot = kMaxClipsPerTrack;
     static constexpr double kFadeSeconds = 0.005;
 
     struct Region { int startStep { -1 }; int endStep { -1 }; int takeIndex { -1 }; int offsetMs { 0 }; };
@@ -54,7 +55,7 @@ public:
     {
         if (! validSlot (slot) || regionIndex < 0 || regionIndex >= kMaxRegionsPerSlot)
             return;
-        auto& r = regions[index (slot)][static_cast<std::size_t> (regionIndex)];
+        auto& r = regions[regionOffset (slot, regionIndex)];
         if (startStep < 0 || endStep <= startStep || endStep > kPlaylistSteps || ! validTake (takeIndex))
             r = Region {};
         else
@@ -64,7 +65,9 @@ public:
     void clearRegions (int slot) noexcept
     {
         if (! validSlot (slot)) return;
-        for (auto& r : regions[index (slot)]) r = Region {};
+        const auto offset = regionOffset (slot, 0);
+        for (int region = 0; region < kMaxRegionsPerSlot; ++region)
+            regions[offset + static_cast<std::size_t> (region)] = Region {};
     }
 
     void beginBlock() noexcept {}
@@ -79,9 +82,12 @@ public:
         {
             auto& voice = voices[index (s)];
             const Region* match = nullptr;
-            for (const auto& r : regions[index (s)])
+            for (int region = 0; region < kMaxRegionsPerSlot; ++region)
+            {
+                const auto& r = regions[regionOffset (s, region)];
                 if (r.startStep >= 0 && absoluteStep >= r.startStep && absoluteStep < r.endStep)
                 { match = &r; break; }
+            }
 
             if (match == nullptr) { voice.target = false; voice.lastStartedRegionStartStep = -1; continue; }
             if (absoluteStep != match->startStep && voice.lastStartedRegionStartStep == match->startStep) continue;
@@ -119,15 +125,22 @@ public:
     /** Pause/Stop: solta tudo; ao retomar, um clipe em andamento reentra alinhado. */
     void releaseAll() noexcept { for (auto& v : voices) { v.target = false; v.lastStartedRegionStartStep = -1; } }
 
-    [[nodiscard]] float process (double hostSampleRate, const std::array<float, kSlots>& slotGains) noexcept
+    [[nodiscard]] float process (double hostSampleRate, const std::array<float, kSlots>& slotGains,
+                                 std::array<float, kSlots>* slotOutput = nullptr) noexcept
     {
         if (hostSampleRate <= 0.0) return 0.0f;
         float sum = 0.0f;
+        if (slotOutput != nullptr)
+            slotOutput->fill (0.0f);
+
         for (int s = 0; s < kSlots; ++s)
         {
             auto& v = voices[index (s)];
             if (! v.active) continue;
-            sum += processVoice (v, hostSampleRate) * slotGains[index (s)];
+            const float slotSample = processVoice (v, hostSampleRate) * slotGains[index (s)];
+            sum += slotSample;
+            if (slotOutput != nullptr)
+                (*slotOutput)[index (s)] += slotSample;
             if (! v.active)
             {
                 v.buffer = nullptr;
@@ -139,7 +152,10 @@ public:
         {
             auto& tail = tails[index (s)];
             if (! tail.active) continue;
-            sum += processVoice (tail, hostSampleRate) * slotGains[index (s)];
+            const float slotSample = processVoice (tail, hostSampleRate) * slotGains[index (s)];
+            sum += slotSample;
+            if (slotOutput != nullptr)
+                (*slotOutput)[index (s)] += slotSample;
             if (! tail.active)
             {
                 tail.buffer = nullptr;
@@ -191,11 +207,16 @@ private:
     [[nodiscard]] static constexpr bool validSlot (int s) noexcept { return s >= 0 && s < kSlots; }
     [[nodiscard]] static constexpr bool validTake (int t) noexcept { return t >= 0 && t < kMaxTakesPerTrack; }
     [[nodiscard]] static constexpr std::size_t index (int n) noexcept { return static_cast<std::size_t> (n); }
+    [[nodiscard]] static constexpr std::size_t regionOffset (int slot, int region) noexcept
+    {
+        return index (slot) * static_cast<std::size_t> (kMaxRegionsPerSlot) + index (region);
+    }
 
     std::array<std::array<std::atomic<const TakeBuffer*>, kMaxTakesPerTrack>, kSlots> published {};
     // [slot][0] = buffer da voz atual; [slot][1] = buffer da cauda (voz anterior em fade-out).
     std::array<std::array<std::atomic<const TakeBuffer*>, 2>, kSlots> hazard {};
-    std::array<std::array<Region, kMaxRegionsPerSlot>, kSlots> regions {};
+    std::unique_ptr<Region[]> regions { std::make_unique<Region[]> (
+        static_cast<std::size_t> (kSlots) * static_cast<std::size_t> (kMaxRegionsPerSlot)) };
     std::array<Voice, kSlots> voices {};
     std::array<Voice, kSlots> tails {};   // voz anterior terminando em fade-out (emenda entre clipes)
 };

@@ -48,6 +48,20 @@ public:
             expectWithinAbsoluteError (render (player, 2000), 0.5f, 1e-4f);
         }
 
+        beginTest ("Every one-step clip in the Playlist fits in the audio-region table");
+        {
+            TakePlayer player;
+            auto a = makeBuffer (200000, 0.5f);
+            player.publishTake (0, 0, a.get());
+
+            for (int step = 0; step < kPlaylistSteps; ++step)
+                player.setClipRegion (0, step, step, step + 1, 0);
+
+            player.triggerStep (kPlaylistBars - 1, kStepsPerBar - 1);
+            expect (player.isPlaying (0));
+            expectWithinAbsoluteError (render (player, 2000), 0.5f, 1e-4f);
+        }
+
         beginTest ("A take that finishes loading after the region starts can begin on a later step");
         {
             TakePlayer player;

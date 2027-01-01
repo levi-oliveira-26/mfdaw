@@ -13,6 +13,7 @@ namespace mf
 inline constexpr int kPlaylistBars   = 16;
 inline constexpr int kStepsPerBar    = 16;
 inline constexpr int kPlaylistSteps  = kPlaylistBars * kStepsPerBar;
+inline constexpr int kMaxClipsPerTrack = kPlaylistSteps;
 inline constexpr int kMinClipBars    = 1;
 inline constexpr int kDefaultClipBars = 2;
 

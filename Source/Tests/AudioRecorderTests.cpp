@@ -46,6 +46,27 @@ public:
         expectEquals (restoredState.getAudioClip (1).trimStartOffset, 125);
         expectEquals (restoredState.getAudioClip (1).trimEndOffset, 250);
 
+        beginTest ("Project loading migrates versionless files and rejects future versions without mutation");
+        {
+            ProjectState stateWithFutureVersion;
+            stateWithFutureVersion.setBpm (157);
+            auto futureJson = stateWithFutureVersion.createJson();
+            auto* futureProperties = futureJson.getDynamicObject()->getProperty ("properties").getDynamicObject();
+            futureProperties->setProperty (IDs::formatVersion.toString(), 99);
+            expect (! stateWithFutureVersion.loadFromJson (futureJson));
+            expectEquals (stateWithFutureVersion.getBpm(), 157);
+
+            auto legacyJson = state.createJson();
+            auto* legacyProperties = legacyJson.getDynamicObject()->getProperty ("properties").getDynamicObject();
+            legacyProperties->removeProperty (IDs::formatVersion);
+            ProjectState migratedState;
+            expect (migratedState.loadFromJson (legacyJson));
+            const auto migratedJson = migratedState.createJson();
+            const auto* migratedProperties = migratedJson.getDynamicObject()->getProperty ("properties").getDynamicObject();
+            expectEquals (static_cast<int> (migratedProperties->getProperty (IDs::formatVersion.toString())),
+                          1);
+        }
+
         beginTest ("Recorder creates a finished WAV take asynchronously");
         auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                         .getChildFile ("mfdaw-audio-recorder-test.wav");
@@ -65,6 +86,31 @@ public:
         expect (file.getSize() > 44);
         expect (recorder.getRecordedSeconds() >= 0.0);
         file.deleteFile();
+
+        beginTest ("Recorder keeps ten seconds of ring-buffer capacity at supported sample rates");
+        for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        {
+            AudioRecorder rateRecorder (rate);
+            rateRecorder.prepare (rate, 512);
+            expectWithinAbsoluteError (rateRecorder.getBufferDurationSeconds(), 10.0, 0.001);
+        }
+
+        beginTest ("Recorder exposes audio-thread overflow instead of dropping it silently");
+        auto overflowFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getChildFile ("mfdaw-audio-recorder-overflow-test.wav");
+        overflowFile.deleteFile();
+        AudioRecorder overflowRecorder (44100.0);
+        const int oversizedBlockLength = static_cast<int> (overflowRecorder.getBufferDurationSeconds() * 44100.0) + 1;
+        juce::AudioBuffer<float> oversizedBlock (2, oversizedBlockLength);
+        oversizedBlock.clear();
+        expect (overflowRecorder.startRecording (overflowFile));
+        overflowRecorder.pushAudio (oversizedBlock);
+        const auto diagnostics = overflowRecorder.getDiagnostics();
+        expect (diagnostics.hasOverflowed);
+        expectEquals (diagnostics.overflowEvents, static_cast<std::uint32_t> (1));
+        expectEquals (diagnostics.droppedSampleFrames, static_cast<std::uint64_t> (oversizedBlockLength));
+        overflowRecorder.stopRecording();
+        overflowFile.deleteFile();
 
         beginTest ("Audio push contains fixed-size lock-free capture operations");
         expect (recorder.getCurrentFile().getFileName().isNotEmpty()

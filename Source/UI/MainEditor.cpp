@@ -166,6 +166,34 @@ void MainEditor::paint (juce::Graphics& g)
     g.setColour (col (kBorderSubtle));
     g.drawHorizontalLine (kRowH + kPad * 2 - 1, 0.0f, static_cast<float> (getWidth()));
 
+    if (! masterMeterArea.isEmpty())
+    {
+        const auto label = masterMeterArea.withTrimmedBottom (masterMeterArea.getHeight() - 14);
+        g.setColour (col (kTextMuted));
+        g.setFont (makeFont (11.0f, true));
+        g.drawText (txt ("MASTER"), label, juce::Justification::centredLeft, false);
+
+        auto bar = masterMeterArea.withTrimmedTop (17).withTrimmedRight (42).reduced (0, 5);
+        g.setColour (col (kBgDeep));
+        g.fillRoundedRectangle (bar.toFloat(), 3.0f);
+        const float levelWidth = juce::jlimit (0.0f, 1.0f, masterMeterLevel)
+                                 * static_cast<float> (bar.getWidth());
+        if (levelWidth > 0.0f)
+        {
+            g.setColour (masterMeterLevel >= 0.95f ? juce::Colour (0xffe35d5b)
+                                                   : masterMeterLevel >= 0.72f ? juce::Colour (0xffffb74d)
+                                                                              : juce::Colour (0xff66bb6a));
+            g.fillRoundedRectangle (bar.withWidth (juce::roundToInt (levelWidth)).toFloat(), 3.0f);
+        }
+
+        if (juce::Time::getMillisecondCounterHiRes() < masterClipIndicatorUntilMs)
+        {
+            g.setColour (juce::Colour (0xffff5252));
+            g.drawText (txt ("CLIP"), masterMeterArea.removeFromRight (40),
+                        juce::Justification::centredRight, false);
+        }
+    }
+
     if (! detailOpen)
         return;
 
@@ -200,6 +228,8 @@ void MainEditor::resized()
     bpmSlider.setBounds (transport.removeFromLeft (208));
     transport.removeFromLeft (kPad);
     keyBox.setBounds (transport.removeFromLeft (160));
+    transport.removeFromLeft (kPad);
+    masterMeterArea = transport.removeFromRight (200);
 
     area.removeFromTop (kPad);
 
@@ -320,6 +350,16 @@ void MainEditor::timerCallback()
         lastPlayheadBars = static_cast<float> (bar) + static_cast<float> (step) / static_cast<float> (kNumSteps);
         playlist.setPlayheadBars (lastPlayheadBars);
     }
+
+    std::array<float, kMaxPlaylistTracks> trackLevels {};
+    for (int slot = 0; slot < kMaxPlaylistTracks; ++slot)
+        trackLevels[static_cast<std::size_t> (slot)] = engine.getTrackMeterLevel (slot);
+    playlist.setTrackMeterLevels (trackLevels);
+
+    masterMeterLevel = engine.getMasterMeterLevel();
+    if (engine.consumeMasterClipIndicator())
+        masterClipIndicatorUntilMs = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+    repaint (masterMeterArea);
 }
 
 bool MainEditor::keyPressed (const juce::KeyPress& key, juce::Component*)

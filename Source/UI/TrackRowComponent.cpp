@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <tuple>
+#include <unordered_map>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -15,6 +17,78 @@
 
 namespace mf
 {
+namespace
+{
+using WaveformPeaks = std::array<float, 32>;
+
+struct CachedWaveform
+{
+    WaveformPeaks peaks {};
+    bool valid { false };
+};
+
+[[nodiscard]] juce::ThreadPool& waveformWorkers()
+{
+    static juce::ThreadPool workers (2);
+    return workers;
+}
+
+[[nodiscard]] std::mutex& waveformCacheMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+[[nodiscard]] std::unordered_map<std::string, CachedWaveform>& waveformCache()
+{
+    static std::unordered_map<std::string, CachedWaveform> cache;
+    return cache;
+}
+
+[[nodiscard]] juce::String waveformCacheKey (const juce::File& file, std::int64_t editSignature)
+{
+    return file.getFullPathName() + "|" + juce::String (file.getSize()) + "|"
+           + juce::String (file.getLastModificationTime().toMilliseconds()) + "|"
+           + juce::String (editSignature);
+}
+
+[[nodiscard]] CachedWaveform readWaveform (const juce::File& file)
+{
+    CachedWaveform result;
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels <= 0)
+        return result;
+
+    const auto totalSamples = reader->lengthInSamples;
+    const int windowSize = static_cast<int> (std::min<std::int64_t> (
+        2048, std::max<std::int64_t> (1, totalSamples / static_cast<std::int64_t> (result.peaks.size()))));
+    juce::AudioBuffer<float> window (1, windowSize);
+
+    for (std::size_t bin = 0; bin < result.peaks.size(); ++bin)
+    {
+        const auto latestStart = std::max<std::int64_t> (0, totalSamples - windowSize);
+        const auto startSample = result.peaks.size() > 1
+                                     ? latestStart * static_cast<std::int64_t> (bin)
+                                           / static_cast<std::int64_t> (result.peaks.size() - 1)
+                                     : 0;
+        window.clear();
+        if (reader->read (&window, 0, windowSize, startSample, true, false))
+        {
+            float peak = 0.0f;
+            for (int sample = 0; sample < windowSize; ++sample)
+                peak = juce::jmax (peak, std::abs (window.getSample (0, sample)));
+            result.peaks[bin] = juce::jlimit (0.0f, 1.0f, peak);
+        }
+    }
+
+    result.valid = true;
+    return result;
+}
+}
+
 TrackRowComponent::TrackRowComponent (ProjectState& stateToUse, const TrackModel& model)
     : state (stateToUse),
       trackId (model.getId()),
@@ -144,6 +218,12 @@ void TrackRowComponent::setSelectedClipId (int clipId)
     repaint();
 }
 
+void TrackRowComponent::setMeterLevel (float level)
+{
+    meterLevel = juce::jmax (juce::jlimit (0.0f, 1.5f, level), meterLevel * 0.82f);
+    repaint (meterArea);
+}
+
 const TrackRowComponent::TakeVisual* TrackRowComponent::findTakeVisual (int takeId) const noexcept
 {
     for (const auto& visual : takeVisuals)
@@ -161,9 +241,12 @@ void TrackRowComponent::refreshTakeVisuals()
         return;
     }
 
+    std::vector<TakeVisual> requiredVisuals;
     for (const auto& clip : clips)
     {
-        if (clip.takeId < 0 || findTakeVisual (clip.takeId) != nullptr)
+        if (clip.takeId < 0
+            || std::any_of (requiredVisuals.begin(), requiredVisuals.end(),
+                            [&clip] (const TakeVisual& visual) { return visual.id == clip.takeId; }))
             continue;
 
         auto takeIt = std::find_if (takes.begin(), takes.end(),
@@ -174,47 +257,78 @@ void TrackRowComponent::refreshTakeVisuals()
         TakeVisual visual;
         visual.id = takeIt->id;
         visual.filePath = takeIt->filePath;
+        const juce::File file (takeIt->filePath);
+        visual.cacheKey = waveformCacheKey (file, takeIt->edit.signature());
         visual.label = (type == TrackType::Sample ? "Amostra " : "Take ") + juce::String (static_cast<int> (std::distance (takes.begin(), takeIt)) + 1);
+        requiredVisuals.push_back (std::move (visual));
+    }
 
-        juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
-        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (juce::File (takeIt->filePath)));
-
-        if (reader != nullptr && reader->lengthInSamples > 0 && reader->numChannels > 0)
+    for (auto& visual : requiredVisuals)
+    {
+        const auto* existing = findTakeVisual (visual.id);
+        if (existing != nullptr && existing->cacheKey == visual.cacheKey)
         {
-            constexpr int kBins = static_cast<int> (std::tuple_size<decltype (visual.peaks)>::value);
-            const auto totalSamples = reader->lengthInSamples;
-            const int windowSize = static_cast<int> (std::min<std::int64_t> (2048, std::max<std::int64_t> (1, totalSamples / kBins)));
-            juce::AudioBuffer<float> window (1, windowSize);
+            visual = *existing;
+            continue;
+        }
 
-            for (int bin = 0; bin < kBins; ++bin)
+        const auto cacheKey = visual.cacheKey;
+        CachedWaveform cached;
+        bool cacheHit = false;
+        {
+            std::lock_guard<std::mutex> lock (waveformCacheMutex());
+            const auto it = waveformCache().find (cacheKey.toStdString());
+            if (it != waveformCache().end())
             {
-                const auto latestStart = std::max<std::int64_t> (0, totalSamples - windowSize);
-                const auto startSample = kBins > 1 ? latestStart * bin / (kBins - 1) : 0;
-                window.clear();
-                if (reader->read (&window, 0, windowSize, startSample, true, false))
-                {
-                    float peak = 0.0f;
-                    for (int sample = 0; sample < windowSize; ++sample)
-                        peak = juce::jmax (peak, std::abs (window.getSample (0, sample)));
-                    visual.peaks[static_cast<std::size_t> (bin)] = juce::jlimit (0.0f, 1.0f, peak);
-                }
+                cached = it->second;
+                cacheHit = true;
             }
         }
 
-        takeVisuals.push_back (std::move (visual));
+        if (cacheHit)
+        {
+            visual.peaks = cached.peaks;
+            visual.state = cached.valid ? TakeVisual::State::Ready : TakeVisual::State::Missing;
+        }
+        else
+        {
+            const auto safeThis = juce::Component::SafePointer<TrackRowComponent> (this);
+            const int takeId = visual.id;
+            const juce::File file (visual.filePath);
+            waveformWorkers().addJob ([safeThis, takeId, cacheKey, file]
+            {
+                auto result = readWaveform (file);
+                {
+                    std::lock_guard<std::mutex> lock (waveformCacheMutex());
+                    auto& cache = waveformCache();
+                    if (cache.size() >= 512)
+                        cache.erase (cache.begin());
+                    cache[cacheKey.toStdString()] = result;
+                }
+
+                juce::MessageManager::callAsync ([safeThis, takeId, cacheKey, result]
+                {
+                    if (safeThis != nullptr)
+                        safeThis->waveformReady (takeId, cacheKey, result.peaks, result.valid);
+                });
+            });
+        }
     }
 
-    takeVisuals.erase (std::remove_if (takeVisuals.begin(), takeVisuals.end(),
-                                       [this] (const TakeVisual& visual)
-                                       {
-                                           return std::none_of (takes.begin(), takes.end(),
-                                                                [&visual] (const TakeData& t)
-                                                                {
-                                                                    return t.id == visual.id && t.filePath == visual.filePath;
-                                                                });
-                                       }),
-                       takeVisuals.end());
+    takeVisuals = std::move (requiredVisuals);
+}
+
+void TrackRowComponent::waveformReady (int takeId, const juce::String& cacheKey,
+                                       const std::array<float, 32>& peaks, bool valid)
+{
+    for (auto& visual : takeVisuals)
+        if (visual.id == takeId && visual.cacheKey == cacheKey)
+        {
+            visual.peaks = peaks;
+            visual.state = valid ? TakeVisual::State::Ready : TakeVisual::State::Missing;
+            repaint();
+            return;
+        }
 }
 
 void TrackRowComponent::paint (juce::Graphics& g)
@@ -265,34 +379,63 @@ void TrackRowComponent::paint (juce::Graphics& g)
             auto labelArea = rect.reduced (6.0f, 4.0f);
             labelArea = labelArea.removeFromTop (18.0f);
             g.setColour (col (kBgDeep));
-            g.drawText (visual != nullptr ? visual->label : theme::txt ("Sem áudio"),
+            const auto takeLabel = visual == nullptr ? theme::txt ("Sem áudio")
+                                   : visual->state == TakeVisual::State::Loading ? theme::txt ("Carregando áudio…")
+                                   : visual->state == TakeVisual::State::Missing ? theme::txt ("Áudio indisponível")
+                                                                                 : visual->label;
+            g.drawText (takeLabel,
                         labelArea, juce::Justification::centredLeft, true);
 
-            if (visual != nullptr)
+            if (visual != nullptr && visual->state == TakeVisual::State::Ready)
             {
                 auto waveArea = rect.reduced (5.0f, 4.0f).withTrimmedTop (24.0f).withTrimmedBottom (5.0f);
                 const float centreY = waveArea.getCentreY();
                 const float halfHeight = juce::jmax (1.0f, waveArea.getHeight() * 0.48f);
-                // Trim esquerdo: mostra só o que sobrou do áudio (a partir do offset do clipe).
-                std::size_t firstBin = 0;
                 const auto takeIt = std::find_if (takes.begin(), takes.end(),
                                                   [&c] (const TakeData& t) { return t.id == c.takeId; });
-                if (takeIt != takes.end() && c.offsetMs > 0 && takeIt->durationSeconds > 0.0)
-                    firstBin = std::min (visual->peaks.size() - 1,
-                                         static_cast<std::size_t> (static_cast<double> (c.offsetMs) / (takeIt->durationSeconds * 1000.0)
-                                                                   * static_cast<double> (visual->peaks.size())));
-
-                const auto shownBins = visual->peaks.size() - firstBin;
-                const float columnWidth = waveArea.getWidth() / static_cast<float> (shownBins);
-                g.setColour (col (kBgDeep).withAlpha (0.85f));
-
-                for (std::size_t i = 0; i < shownBins; ++i)
+                std::size_t firstBin = 0;
+                std::size_t endBin = visual->peaks.size();
+                float visibleWidthRatio = 1.0f;
+                if (takeIt != takes.end() && takeIt->durationSeconds > 0.0)
                 {
-                    const float amplitude = juce::jmax (0.04f, visual->peaks[firstBin + i]);
-                    const float barHeight = amplitude * halfHeight;
-                    const float x = waveArea.getX() + static_cast<float> (i) * columnWidth;
-                    g.fillRect (x, centreY - barHeight,
-                                juce::jmax (1.0f, columnWidth - 1.0f), barHeight * 2.0f);
+                    const double sourceDuration = takeIt->durationSeconds;
+                    const double visibleStart = juce::jlimit (0.0, sourceDuration, static_cast<double> (c.offsetMs) * 0.001);
+                    const double clipDuration = static_cast<double> (c.lengthSteps) * 15.0
+                                                / static_cast<double> (state.getBpm());
+                    const double audibleDuration = juce::jmin (clipDuration, sourceDuration - visibleStart);
+                    if (audibleDuration > 0.0 && clipDuration > 0.0)
+                    {
+                        const double visibleEnd = visibleStart + audibleDuration;
+                        firstBin = std::min (visual->peaks.size() - 1,
+                                             static_cast<std::size_t> (visibleStart / sourceDuration
+                                                                       * static_cast<double> (visual->peaks.size())));
+                        endBin = std::min (visual->peaks.size(),
+                                           std::max (firstBin + 1,
+                                                     static_cast<std::size_t> (std::ceil (visibleEnd / sourceDuration
+                                                                          * static_cast<double> (visual->peaks.size())))));
+                        visibleWidthRatio = static_cast<float> (audibleDuration / clipDuration);
+                    }
+                    else
+                    {
+                        endBin = firstBin;
+                    }
+                }
+
+                const auto shownBins = endBin - firstBin;
+                if (shownBins > 0)
+                {
+                    waveArea.setWidth (juce::jmax (1.0f, waveArea.getWidth() * visibleWidthRatio));
+                    const float columnWidth = waveArea.getWidth() / static_cast<float> (shownBins);
+                    g.setColour (col (kBgDeep).withAlpha (0.85f));
+
+                    for (std::size_t i = 0; i < shownBins; ++i)
+                    {
+                        const float amplitude = juce::jmax (0.04f, visual->peaks[firstBin + i]);
+                        const float barHeight = amplitude * halfHeight;
+                        const float x = waveArea.getX() + static_cast<float> (i) * columnWidth;
+                        g.fillRect (x, centreY - barHeight,
+                                    juce::jmax (1.0f, columnWidth - 1.0f), barHeight * 2.0f);
+                    }
                 }
             }
         }
@@ -313,6 +456,29 @@ void TrackRowComponent::paint (juce::Graphics& g)
     g.setColour (col (kBorderSubtle));
     g.drawHorizontalLine (bounds.getBottom() - 1, 0.0f, static_cast<float> (bounds.getRight()));
     g.drawVerticalLine (kHeaderWidth - 1, 0.0f, static_cast<float> (bounds.getHeight()));
+
+    if (dragMode != DragMode::None && hasInvalidDragCandidate)
+    {
+        const auto invalidBounds = clipBounds (invalidDragCandidate);
+        g.setColour (juce::Colour (0xffe35d5b).withAlpha (0.24f));
+        g.fillRect (invalidBounds);
+        g.setColour (juce::Colour (0xffe35d5b));
+        g.drawRect (invalidBounds, 2.0f);
+        g.setFont (makeFont (12.0f, true));
+        g.drawText (theme::txt ("Colisão"), invalidBounds.reduced (4.0f),
+                    juce::Justification::centred, true);
+    }
+
+    g.setColour (col (kBgDeep));
+    g.fillRoundedRectangle (meterArea.toFloat(), 3.0f);
+    const float meterWidth = juce::jlimit (0.0f, 1.0f, meterLevel) * static_cast<float> (meterArea.getWidth());
+    if (meterWidth > 0.0f)
+    {
+        g.setColour (meterLevel >= 0.95f ? juce::Colour (0xffe35d5b)
+                                         : meterLevel >= 0.72f ? juce::Colour (0xffffb74d)
+                                                              : juce::Colour (0xff66bb6a));
+        g.fillRoundedRectangle (meterArea.withWidth (juce::roundToInt (meterWidth)).toFloat(), 3.0f);
+    }
 
     if (clips.empty())
     {
@@ -338,6 +504,7 @@ void TrackRowComponent::resized()
     top.removeFromRight (kGrid);
     muteButton.setBounds (top.removeFromRight (kMinTouch));
     top.removeFromRight (kGrid);
+    meterArea = top.removeFromRight (56).reduced (2, 15);
     nameLabel.setBounds (top);
 
     inner.removeFromTop (kGrid);
@@ -417,6 +584,7 @@ void TrackRowComponent::mouseDown (const juce::MouseEvent& event)
         onClipSelected (trackId, hit.id);
 
     dragOriginal = dragPreview = hit;
+    hasInvalidDragCandidate = false;
     const auto bounds = clipBounds (hit);
     dragMode = static_cast<float> (event.x) >= bounds.getRight() - static_cast<float> (kResizeHandle) ? DragMode::ResizeRight
              : static_cast<float> (event.x) < bounds.getX() + static_cast<float> (kResizeHandle)       ? DragMode::ResizeLeft
@@ -463,10 +631,22 @@ void TrackRowComponent::mouseDrag (const juce::MouseEvent& event)
         valid = end == originalEnd || state.canTrimClipEndStep (trackId, dragOriginal.id, end);
     }
 
-    // O domínio decide se a posição é válida; se não for, a pré-visualização fica onde estava.
-    if (valid && (candidate.startStep != dragPreview.startStep || candidate.lengthSteps != dragPreview.lengthSteps))
+    // O domínio decide se a posição é válida; uma colisão recebe pré-visualização vermelha.
+    if (valid)
     {
-        dragPreview = candidate;
+        hasInvalidDragCandidate = false;
+        if (candidate.startStep != dragPreview.startStep || candidate.lengthSteps != dragPreview.lengthSteps)
+        {
+            dragPreview = candidate;
+            repaint();
+        }
+    }
+    else if (! hasInvalidDragCandidate
+             || candidate.startStep != invalidDragCandidate.startStep
+             || candidate.lengthSteps != invalidDragCandidate.lengthSteps)
+    {
+        invalidDragCandidate = candidate;
+        hasInvalidDragCandidate = true;
         repaint();
     }
 }
@@ -478,6 +658,7 @@ void TrackRowComponent::mouseUp (const juce::MouseEvent&)
 
     const auto mode = dragMode;
     dragMode = DragMode::None;   // antes de gravar: o refresh disparado pela árvore já recarrega os clipes
+    hasInvalidDragCandidate = false;
 
     if (mode == DragMode::ResizeLeft)
     {

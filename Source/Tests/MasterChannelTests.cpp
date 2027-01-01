@@ -110,6 +110,17 @@ public:
             expect (! master::isSilenced (false, true));
         }
 
+        beginTest ("Master limiter reports clipping before applying its safety limit");
+        {
+            const auto below = master::limitAndDetect (0.98f);
+            expectWithinAbsoluteError (below.value, 0.98f, 1.0e-6f);
+            expect (! below.clipped);
+
+            const auto above = master::limitAndDetect (1.4f);
+            expectEquals (above.value, 1.0f);
+            expect (above.clipped);
+        }
+
         beginTest ("ParamSmoother glides to the target without overshoot and can be snapped");
         {
             master::ParamSmoother s;

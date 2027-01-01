@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Core/TrackType.h"
@@ -72,6 +73,9 @@ private:
     juce::TextButton stopButton;
     juce::Slider bpmSlider;
     juce::ComboBox keyBox;
+    juce::Rectangle<int> masterMeterArea;
+    float masterMeterLevel { 0.0f };
+    double masterClipIndicatorUntilMs { 0.0 };
 
     // Playlist (Arrangement View)
     PlaylistComponent playlist;

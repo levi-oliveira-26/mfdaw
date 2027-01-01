@@ -1,10 +1,13 @@
 #include <cstdio>
 #include <juce_core/juce_core.h>
 
-int main()
+int main (int argc, char* argv[])
 {
     juce::UnitTestRunner runner;
-    runner.runAllTests();
+    if (argc > 1)
+        runner.runTestsInCategory (argv[1]);
+    else
+        runner.runAllTests();
 
     int failures = 0;
     for (int suite = 0; suite < runner.getNumResults(); ++suite)

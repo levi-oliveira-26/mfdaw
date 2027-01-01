@@ -375,7 +375,9 @@ void MainProcessor::pushClipRegions()
         if (track != nullptr && (track->getType() == TrackType::Record || track->getType() == TrackType::Sample))
         {
             const auto takes = projectState.getTakes (track->getId());
-            for (const auto& clip : projectState.getClips (track->getId()))
+            const auto clips = projectState.getClips (track->getId());
+            jassert (clips.size() <= static_cast<std::size_t> (TakePlayer::kMaxRegionsPerSlot));
+            for (const auto& clip : clips)
             {
                 int takeIndex = -1;
                 for (int i = 0; i < static_cast<int> (takes.size()); ++i)
@@ -387,15 +389,26 @@ void MainProcessor::pushClipRegions()
 
                 const int startStep = clip.startStep;   // resolução de passo (1/16 de compasso)
                 const int endStep = clip.endStep();
+                if (regionIndex >= TakePlayer::kMaxRegionsPerSlot)
+                {
+                    jassertfalse;
+                    break;
+                }
+
                 post (EngineEvent::setClipRegion (slot, regionIndex, startStep, endStep, takeIndex, clip.offsetMs));
                 ++regionIndex;
-                if (regionIndex >= TakePlayer::kMaxRegionsPerSlot)
-                    break;
             }
         }
 
-        for (; regionIndex < TakePlayer::kMaxRegionsPerSlot; ++regionIndex)
-            post (EngineEvent::setClipRegion (slot, regionIndex, -1, -1, -1));
+        const int currentCount = regionIndex;
+        for (int clearIndex = currentCount;
+             clearIndex < publishedClipRegionCounts[static_cast<std::size_t> (slot)];
+             ++clearIndex)
+        {
+            post (EngineEvent::setClipRegion (slot, clearIndex, -1, -1, -1));
+        }
+
+        publishedClipRegionCounts[static_cast<std::size_t> (slot)] = currentCount;
     }
 }
 
@@ -1054,6 +1067,17 @@ void MainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    std::array<float, kMaxPlaylistTracks> blockTrackPeaks {};
+    float blockMasterPeak = 0.0f;
+    bool blockClipped = false;
+
+    int drumMeterSlot = -1;
+    for (int slot = 0; slot < kMaxPlaylistTracks; ++slot)
+        if (slotTypes[static_cast<std::size_t> (slot)] == static_cast<int> (TrackType::Drum))
+        {
+            drumMeterSlot = slot;
+            break;
+        }
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -1199,30 +1223,58 @@ void MainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         }
 
         float melodyMix = 0.0f;
+        std::array<float, kMaxPlaylistTracks> slotMixes {};
+        if (drumMeterSlot >= 0)
+            slotMixes[static_cast<std::size_t> (drumMeterSlot)] += drumMix * drumGainSmoothed;
+
         for (auto& voice : melodyVoices)
-            melodyMix += voice.process (sampleRate) * slotGainSmoothed[static_cast<std::size_t> (voice.slot)];
+        {
+            const float voiceSample = voice.process (sampleRate) * slotGainSmoothed[static_cast<std::size_t> (voice.slot)];
+            melodyMix += voiceSample;
+            if (voice.slot >= 0 && voice.slot < kMaxPlaylistTracks)
+                slotMixes[static_cast<std::size_t> (voice.slot)] += voiceSample;
+        }
 
         float harmonyMix = 0.0f;
         for (auto& voice : harmonyVoices)
-            harmonyMix += voice.process (sampleRate) * slotGainSmoothed[static_cast<std::size_t> (voice.slot)];
+        {
+            const float voiceSample = voice.process (sampleRate) * slotGainSmoothed[static_cast<std::size_t> (voice.slot)];
+            harmonyMix += voiceSample;
+            if (voice.slot >= 0 && voice.slot < kMaxPlaylistTracks)
+                slotMixes[static_cast<std::size_t> (voice.slot)] += voiceSample;
+        }
 
-        const float takeMix = takePlayer.process (sampleRate, slotGainSmoothed);
+        std::array<float, kMaxPlaylistTracks> takeSlotMixes {};
+        const float takeMix = takePlayer.process (sampleRate, slotGainSmoothed, &takeSlotMixes);
+        for (std::size_t slot = 0; slot < slotMixes.size(); ++slot)
+        {
+            slotMixes[slot] += takeSlotMixes[slot];
+            blockTrackPeaks[slot] = juce::jmax (blockTrackPeaks[slot], std::abs (slotMixes[slot]));
+        }
 
-        float mix = std::clamp ((drumMix * drumGainSmoothed + previewMix * previewGainSmoothed
-                                 + melodyMix + harmonyMix + takeMix) * kMasterGain,
-                                -1.0f, 1.0f);
+        float preLimitedMix = (drumMix * drumGainSmoothed + previewMix * previewGainSmoothed
+                               + melodyMix + harmonyMix + takeMix) * kMasterGain;
 
         if (master::isSilenced (masterMuted.load (std::memory_order_acquire),
                                 masterSolo.load (std::memory_order_acquire)))
-            mix = 0.0f;
+            preLimitedMix = 0.0f;
+
+        const auto limitedMix = master::limitAndDetect (preLimitedMix);
+        blockClipped = blockClipped || limitedMix.clipped;
+        const float mix = limitedMix.value;
 
         const float gain = masterGainSmoother.next (masterGain.load (std::memory_order_acquire), kGainSmoothing);
         const float brightness = masterBrightnessSmoother.next (masterBrightness.load (std::memory_order_acquire),
                                                                 kGainSmoothing);
 
         for (int ch = 0; ch < juce::jmin (numChannels, 2); ++ch)
-            buffer.setSample (ch, i, juce::jlimit (-1.0f, 1.0f,
-                                                   masterEq[static_cast<std::size_t> (ch)].process (mix, brightness) * gain));
+        {
+            const auto limitedOutput = master::limitAndDetect (
+                masterEq[static_cast<std::size_t> (ch)].process (mix, brightness) * gain);
+            blockClipped = blockClipped || limitedOutput.clipped;
+            blockMasterPeak = juce::jmax (blockMasterPeak, std::abs (limitedOutput.value));
+            buffer.setSample (ch, i, limitedOutput.value);
+        }
     }
 
     applyMasterReverb (master::reverbForSpace (masterSpace.load (std::memory_order_acquire)));
@@ -1239,8 +1291,24 @@ void MainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {
         float* data = buffer.getWritePointer (ch);
         for (int i = 0; i < numSamples; ++i)
-            data[i] = juce::jlimit (-1.0f, 1.0f, data[i]);
+        {
+            const auto limitedOutput = master::limitAndDetect (data[i]);
+            blockClipped = blockClipped || limitedOutput.clipped;
+            data[i] = limitedOutput.value;
+            blockMasterPeak = juce::jmax (blockMasterPeak, std::abs (data[i]));
+        }
     }
+
+    for (std::size_t slot = 0; slot < blockTrackPeaks.size(); ++slot)
+    {
+        const float previous = trackMeterLevels[slot].load (std::memory_order_relaxed) * 0.82f;
+        trackMeterLevels[slot].store (juce::jmax (blockTrackPeaks[slot], previous), std::memory_order_relaxed);
+    }
+    masterMeterLevel.store (juce::jmax (blockMasterPeak,
+                                        masterMeterLevel.load (std::memory_order_relaxed) * 0.82f),
+                            std::memory_order_relaxed);
+    if (blockClipped)
+        masterClipIndicator.store (true, std::memory_order_release);
 }
 
 // ===========================================================================

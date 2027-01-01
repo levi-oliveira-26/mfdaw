@@ -15,6 +15,40 @@ constexpr const char* kDefaultTrackNames[kNumTracks] = {
     "Track 09", "Track 10", "Track 11", "Track 12",
     "Track 13", "Track 14", "Track 15", "Track 16"
 };
+constexpr int kCurrentProjectFormatVersion = 1;
+
+[[nodiscard]] bool migrateProject (juce::ValueTree& project)
+{
+    const auto versionValue = project.getProperty (IDs::formatVersion);
+    int version = 0;
+
+    if (versionValue.isInt())
+        version = static_cast<int> (versionValue);
+    else if (versionValue.isInt64())
+    {
+        const auto wideVersion = static_cast<std::int64_t> (versionValue);
+        if (wideVersion < 0 || wideVersion > kCurrentProjectFormatVersion)
+            return false;
+        version = static_cast<int> (wideVersion);
+    }
+    else if (! versionValue.isVoid())
+    {
+        return false;
+    }
+
+    if (version < 0 || version > kCurrentProjectFormatVersion)
+        return false;
+
+    // Arquivos anteriores ao campo formatVersion são tratados como versão 0;
+    // ensureStructure aplica os defaults e compatibilidades já existentes.
+    if (version == 0)
+    {
+        project.setProperty (IDs::formatVersion, 1, nullptr);
+        version = 1;
+    }
+
+    return version == kCurrentProjectFormatVersion;
+}
 
 [[nodiscard]] bool isTrackValid (int track) noexcept { return track >= 0 && track < kNumTracks; }
 
@@ -180,7 +214,7 @@ void ProjectState::ensureStructure()
     ensure (IDs::scale, 0);
     ensure (IDs::sampleRate, 44100.0);
     ensure (IDs::bitDepth, 24);
-    ensure (IDs::formatVersion, 1);
+    ensure (IDs::formatVersion, kCurrentProjectFormatVersion);
     ensure (IDs::swing, 0.0);
     ensure (IDs::masterGain, 1.0);
     ensure (IDs::masterMuted, false);
@@ -734,6 +768,9 @@ int ProjectState::addClipAtStep (int trackId, int startStep, int lengthSteps)
         return -1;
 
     auto trackNode = findTrackNode (trackId);
+    if (getClips (trackId).size() >= static_cast<std::size_t> (kMaxClipsPerTrack))
+        return -1;
+
     const bool isVoice = isAudioSourceTrackNode (trackNode);   // Voz e Amostra: clipe sempre aponta para um áudio
     const int linkedTakeId = isVoice ? getActiveTakeId (trackId) : -1;
 
@@ -1755,6 +1792,9 @@ bool ProjectState::loadFromJson (const juce::var& json)
     auto loaded = valueTreeFromJson (json);
 
     if (! loaded.isValid() || loaded.getType() != IDs::project)
+        return false;
+
+    if (! migrateProject (loaded))
         return false;
 
     // Mantém a raiz existente para não perder os listeners de UI, engine e undo.

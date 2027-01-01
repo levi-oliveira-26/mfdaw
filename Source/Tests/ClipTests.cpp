@@ -108,6 +108,16 @@ public:
             expectEquals (restoredClips[1].lengthSteps, 2);
         }
 
+        beginTest ("A fine-grid audio track supports the maximum 256 one-step clips");
+        {
+            ProjectState state;
+            const int track = state.addTrack (TrackType::Drum);
+            for (int step = 0; step < kPlaylistSteps; ++step)
+                expect (state.addClipAtStep (track, step, 1) > 0);
+
+            expectEquals (static_cast<int> (state.getClips (track).size()), kMaxClipsPerTrack);
+        }
+
         beginTest ("Clips of different tracks may overlap; ids are unique across the playlist");
         {
             ProjectState state;

@@ -43,6 +43,7 @@ private:
 
     juce::TextButton recordButton;
     juce::Label countInLabel;
+    juce::Label diagnosticsLabel;
     juce::Rectangle<int> vuArea;
     juce::Rectangle<int> waveformArea;
     std::array<float, 96> waveformEnvelope {};

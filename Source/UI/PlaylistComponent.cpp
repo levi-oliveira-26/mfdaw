@@ -249,6 +249,17 @@ void PlaylistComponent::setPlayheadBars (float bars)
     updatePlayheadX();
 }
 
+void PlaylistComponent::setTrackMeterLevels (const std::array<float, kMaxPlaylistTracks>& levels)
+{
+    for (auto* row : rows)
+    {
+        const int slot = state.indexOfTrack (row->getTrackId());
+        row->setMeterLevel (slot >= 0 && slot < kMaxPlaylistTracks
+                                ? levels[static_cast<std::size_t> (slot)]
+                                : 0.0f);
+    }
+}
+
 void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (! event.mods.isLeftButtonDown()
