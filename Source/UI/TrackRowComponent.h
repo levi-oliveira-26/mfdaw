@@ -104,6 +104,9 @@ private:
     juce::Slider fader;
     juce::TextButton actionButton;
     juce::TextButton removeButton;
+    juce::TextButton muteButton;
+    juce::TextButton soloButton;
+    bool silenced { false };   // Mudo, ou outra faixa em Solo: os clipes aparecem esmaecidos
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackRowComponent)
 };

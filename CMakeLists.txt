@@ -95,6 +95,7 @@ add_executable(MFDawTests
     Source/Tests/TakeTests.cpp
     Source/Tests/TakePlayerTests.cpp
     Source/Tests/MasterChannelTests.cpp
+    Source/Tests/TrackMixTests.cpp
     Source/Tests/SampleTrackTests.cpp
     Source/Tests/ClipTrimSplitTests.cpp
     Source/Tests/ClipStepTrimTests.cpp

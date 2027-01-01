@@ -19,6 +19,7 @@ inline constexpr juce::uint32 kBrandVoice      = 0xffFFC400;
 inline constexpr juce::uint32 kBrandSample     = 0xff9E9E9E;
 inline constexpr juce::uint32 kActionRecord    = 0xffFF2A2A;
 inline constexpr juce::uint32 kBorderSubtle    = 0xff303040;
+inline constexpr juce::uint32 kStateMute       = 0xff7E57C2;   // Mudo ativo (neutro: nao compete com as cores semanticas)
 
 // ---------------------------------------------------------------------------
 // Layout: grelha base 8 e área mínima de toque 44x44
