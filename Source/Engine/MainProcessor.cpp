@@ -627,6 +627,17 @@ void MainProcessor::valueTreeRedirected (juce::ValueTree&)
 // ===========================================================================
 // Ciclo de vida do áudio
 // ===========================================================================
+void MainProcessor::applyMasterReverb (const master::ReverbSettings& settings) noexcept
+{
+    juce::dsp::Reverb::Parameters params;
+    params.roomSize = settings.roomSize;
+    params.damping = settings.damping;
+    params.wetLevel = settings.wetLevel;
+    params.dryLevel = settings.dryLevel;
+    params.width = settings.width;
+    masterReverb.setParameters (params);
+}
+
 void MainProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
 {
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
@@ -635,16 +646,13 @@ void MainProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
     for (auto& voice : voices)
         voice.prepare (sampleRate);
 
-    masterEqLowState.fill (0.0f);
-    masterEqHighState.fill (0.0f);
+    for (auto& eq : masterEq)
+        eq.prepare (sampleRate);
 
-    juce::dsp::Reverb::Parameters reverbParams;
-    reverbParams.roomSize = 0.25f;
-    reverbParams.damping = 0.5f;
-    reverbParams.wetLevel = 0.0f;
-    reverbParams.dryLevel = 1.0f;
-    reverbParams.width = 1.0f;
-    masterReverb.setParameters (reverbParams);
+    masterGainSmoother.snapTo (masterGain.load (std::memory_order_acquire));
+    masterBrightnessSmoother.snapTo (masterBrightness.load (std::memory_order_acquire));
+
+    applyMasterReverb (master::reverbForSpace (0.0f));
     masterReverb.prepare ({ sampleRate,
                             static_cast<juce::uint32> (juce::jmax (1, samplesPerBlock)),
                             static_cast<juce::uint32> (juce::jmax (1, getMainBusNumOutputChannels())) });
@@ -1132,43 +1140,20 @@ void MainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                                  + melodyMix + harmonyMix + takeMix) * kMasterGain,
                                 -1.0f, 1.0f);
 
-        const bool muted = masterMuted.load (std::memory_order_acquire)
-                           && ! masterSolo.load (std::memory_order_acquire);
-        if (muted)
+        if (master::isSilenced (masterMuted.load (std::memory_order_acquire),
+                                masterSolo.load (std::memory_order_acquire)))
             mix = 0.0f;
 
+        const float gain = masterGainSmoother.next (masterGain.load (std::memory_order_acquire), kGainSmoothing);
+        const float brightness = masterBrightnessSmoother.next (masterBrightness.load (std::memory_order_acquire),
+                                                                kGainSmoothing);
+
         for (int ch = 0; ch < juce::jmin (numChannels, 2); ++ch)
-        {
-            const float lowCoefficient = juce::jlimit (0.001f, 0.999f,
-                                                       1.0f / (1.0f + static_cast<float> (sampleRate) / 150.0f));
-            const float highCoefficient = juce::jlimit (0.001f, 0.999f,
-                                                        1.0f / (1.0f + static_cast<float> (sampleRate) / 3500.0f));
-
-            masterEqLowState[static_cast<std::size_t> (ch)]
-                += lowCoefficient * (mix - masterEqLowState[static_cast<std::size_t> (ch)]);
-            masterEqHighState[static_cast<std::size_t> (ch)]
-                += highCoefficient * (mix - masterEqHighState[static_cast<std::size_t> (ch)]);
-
-            const float lowBand = masterEqLowState[static_cast<std::size_t> (ch)];
-            const float highBand = mix - masterEqHighState[static_cast<std::size_t> (ch)];
-            const float midBand = mix - lowBand - highBand;
-            const float brightness = masterBrightness.load (std::memory_order_acquire);
-            const float masterProcessed = lowBand + midBand + highBand * (0.5f + brightness);   // 0.5 = neutro (ganho 1.0)
-            const float gain = masterGain.load (std::memory_order_acquire);
-
-            buffer.setSample (ch, i, juce::jlimit (-1.0f, 1.0f, masterProcessed * gain));
-        }
+            buffer.setSample (ch, i, juce::jlimit (-1.0f, 1.0f,
+                                                   masterEq[static_cast<std::size_t> (ch)].process (mix, brightness) * gain));
     }
 
-    juce::dsp::Reverb::Parameters reverbParams;
-    const float space = masterSpace.load (std::memory_order_acquire);
-    reverbParams.roomSize = 0.25f + space * 0.75f;
-    reverbParams.damping = 0.55f;
-    // juce::Reverb multiplica o seco por 2 e o molhado por 3 internamente: dryLevel 0.5 = ganho unitário.
-    reverbParams.wetLevel = space * 0.25f;
-    reverbParams.dryLevel = 0.5f * (1.0f - space * 0.25f);
-    reverbParams.width = 1.0f;
-    masterReverb.setParameters (reverbParams);
+    applyMasterReverb (master::reverbForSpace (masterSpace.load (std::memory_order_acquire)));
 
     if (numChannels >= 2)
     {
