@@ -14,6 +14,7 @@
 #include "Engine/AudioRecorder.h"
 #include "Engine/EngineEvent.h"
 #include "Engine/HarmonySequencer.h"
+#include "Engine/MasterChannel.h"
 #include "Engine/MelodySequencer.h"
 #include "Engine/SampleManager.h"
 #include "Engine/TakePlayer.h"
@@ -249,10 +250,12 @@ private:
     std::atomic<float> masterBrightness { 0.5f };
     std::atomic<float> masterSpace { 0.0f };
 
-    // EQ Master (3 bandas, estado por canal, preparado sem alocação no audio thread).
-    std::array<float, 2> masterEqLowState {};
-    std::array<float, 2> masterEqHighState {};
+    // Canal Master (DSP puro em Engine/MasterChannel.h): EQ de 3 bandas por canal + suavização de ganho/brilho.
+    std::array<master::MasterEq, 2> masterEq {};
+    master::ParamSmoother masterGainSmoother;
+    master::ParamSmoother masterBrightnessSmoother;
     juce::dsp::Reverb masterReverb;
+    void applyMasterReverb (const master::ReverbSettings& settings) noexcept;
 
     // Canal Audio -> UI.
     std::atomic<int> playheadStep { -1 };
