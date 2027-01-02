@@ -18,6 +18,7 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
       engine (processorToEdit),
       state (processorToEdit.getProjectState()),
       playlist (processorToEdit.getProjectState()),
+      mixer (processorToEdit.getProjectState()),
       stepGrid (processorToEdit.getProjectState(), processorToEdit.getSampleManager(),
                 processorToEdit.getSampleRate()),
       smartChords (processorToEdit.getProjectState(), processorToEdit),
@@ -99,6 +100,26 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
         engine.setPlayheadStep (step);
     };
     addAndMakeVisible (playlist);
+
+    // ----- Alternância Playlist (Arranjo) <-> Mixer (Console) -----
+    // Os dois componentes vivem o tempo todo; só muda qual está visível.
+    const auto styleView = [] (juce::TextButton& button, const char* text)
+    {
+        button.setButtonText (txt (text));
+        button.setClickingTogglesState (false);
+        button.setColour (juce::TextButton::buttonColourId, col (kSurfaceElevated));
+        button.setColour (juce::TextButton::buttonOnColourId, col (kTextPrimary));
+        button.setColour (juce::TextButton::textColourOffId, col (kTextMuted));
+        button.setColour (juce::TextButton::textColourOnId, col (kBgDeep));
+    };
+    styleView (playlistViewButton, "Arranjo");
+    styleView (mixerViewButton, "Mixer");
+    playlistViewButton.onClick = [this] { setMixerView (false); };
+    mixerViewButton.onClick = [this] { setMixerView (true); };
+    addAndMakeVisible (playlistViewButton);
+    addAndMakeVisible (mixerViewButton);
+    addChildComponent (mixer);
+    playlistViewButton.setToggleState (true, juce::dontSendNotification);
 
     // ----- Gaveta do editor da faixa (oculta até o usuário acionar uma faixa) -----
     closeDetailButton.setButtonText (txt ("Fechar editor"));
@@ -194,7 +215,7 @@ void MainEditor::paint (juce::Graphics& g)
         }
     }
 
-    if (! detailOpen)
+    if (! detailOpen || mixerView)
         return;
 
     g.setColour (col (kSurfaceBase));
@@ -229,9 +250,21 @@ void MainEditor::resized()
     transport.removeFromLeft (kPad);
     keyBox.setBounds (transport.removeFromLeft (160));
     transport.removeFromLeft (kPad);
+    playlistViewButton.setBounds (transport.removeFromLeft (96));
+    transport.removeFromLeft (kGrid);
+    mixerViewButton.setBounds (transport.removeFromLeft (96));
+    transport.removeFromLeft (kPad);
     masterMeterArea = transport.removeFromRight (200);
 
     area.removeFromTop (kPad);
+
+    // --- Visão Mixer: ocupa toda a área; a gaveta e a Playlist ficam guardadas (não destruídas) ---
+    if (mixerView)
+    {
+        detailArea = {};
+        mixer.setBounds (area);
+        return;
+    }
 
     // --- Gaveta (embaixo) + Playlist (resto) ---
     if (detailOpen)
@@ -313,19 +346,35 @@ void MainEditor::closeDetailPanel()
     repaint();
 }
 
+void MainEditor::setMixerView (bool showMixer)
+{
+    if (mixerView == showMixer)
+        return;
+
+    mixerView = showMixer;
+    playlistViewButton.setToggleState (! mixerView, juce::dontSendNotification);
+    mixerViewButton.setToggleState (mixerView, juce::dontSendNotification);
+    playlist.setVisible (! mixerView);
+    mixer.setVisible (mixerView);
+    updateDetailPanel();
+    resized();
+    repaint();
+}
+
 void MainEditor::updateDetailPanel()
 {
-    closeDetailButton.setVisible (detailOpen);
-    stepGrid.setVisible (detailOpen && detailAction == TrackAction::OpenStepSequencer);
-    smartChords.setVisible (detailOpen && detailAction == TrackAction::OpenSmartChords);
-    smartChords.setTrackId (detailOpen && detailAction == TrackAction::OpenSmartChords ? detailTrackId : -1);
-    pianoRoll.setVisible (detailOpen && detailAction == TrackAction::OpenPianoRoll);
-    pianoRoll.setTrackId (detailOpen && detailAction == TrackAction::OpenPianoRoll ? detailTrackId : -1);
-    voiceRecorder.setTrackId (detailOpen && detailAction == TrackAction::ToggleRecording ? detailTrackId : -1);
-    voiceRecorder.setVisible (detailOpen && detailAction == TrackAction::ToggleRecording);
+    const bool drawerShown = detailOpen && ! mixerView;
+    closeDetailButton.setVisible (drawerShown);
+    stepGrid.setVisible (drawerShown && detailAction == TrackAction::OpenStepSequencer);
+    smartChords.setVisible (drawerShown && detailAction == TrackAction::OpenSmartChords);
+    smartChords.setTrackId (drawerShown && detailAction == TrackAction::OpenSmartChords ? detailTrackId : -1);
+    pianoRoll.setVisible (drawerShown && detailAction == TrackAction::OpenPianoRoll);
+    pianoRoll.setTrackId (drawerShown && detailAction == TrackAction::OpenPianoRoll ? detailTrackId : -1);
+    voiceRecorder.setTrackId (drawerShown && detailAction == TrackAction::ToggleRecording ? detailTrackId : -1);
+    voiceRecorder.setVisible (drawerShown && detailAction == TrackAction::ToggleRecording);
 
-    sampleEditor.setTrackId (detailOpen && detailAction == TrackAction::OpenSampleEditor ? detailTrackId : -1);
-    sampleEditor.setVisible (detailOpen && detailAction == TrackAction::OpenSampleEditor);
+    sampleEditor.setTrackId (drawerShown && detailAction == TrackAction::OpenSampleEditor ? detailTrackId : -1);
+    sampleEditor.setVisible (drawerShown && detailAction == TrackAction::OpenSampleEditor);
     placeholder.setVisible (false);
 }
 

@@ -6,6 +6,7 @@
 #include "Core/TrackType.h"
 #include "Engine/MainProcessor.h"
 #include "UI/MfLookAndFeel.h"
+#include "UI/MixerConsoleComponent.h"
 #include "UI/PianoRollComponent.h"
 #include "UI/PlaceholderPanel.h"
 #include "UI/SampleEditorComponentView.h"
@@ -60,6 +61,7 @@ private:
     void handleTrackSelected (TrackType type);
     void closeDetailPanel();
     void updateDetailPanel();
+    void setMixerView (bool showMixer);
 
     // A ordem importa: o LookAndFeel é destruído por último.
     MfLookAndFeel laf;
@@ -78,7 +80,11 @@ private:
     double masterClipIndicatorUntilMs { 0.0 };
 
     // Playlist (Arrangement View)
+    juce::TextButton playlistViewButton;
+    juce::TextButton mixerViewButton;
     PlaylistComponent playlist;
+    MixerConsoleComponent mixer;
+    bool mixerView { false };
 
     // Gaveta: editores reaproveitados
     juce::TextButton closeDetailButton;

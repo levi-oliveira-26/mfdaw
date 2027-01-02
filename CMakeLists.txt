@@ -63,6 +63,7 @@ target_sources(MFDaw PRIVATE
     Source/UI/VoiceRecorderComponentView.cpp
     Source/UI/SampleEditorComponentView.cpp
     Source/UI/TrackRowComponent.cpp
+    Source/UI/MixerConsoleComponent.cpp
     Source/UI/PlaylistComponent.cpp
     Source/UI/MainEditor.cpp)
 
@@ -96,6 +97,7 @@ add_executable(MFDawTests
     Source/Tests/TakePlayerTests.cpp
     Source/Tests/MasterChannelTests.cpp
     Source/Tests/TrackMixTests.cpp
+    Source/Tests/MixerConsoleTests.cpp
     Source/Tests/SwingCurveTests.cpp
     Source/Tests/DrumSampleTests.cpp
     Source/Tests/SampleTrackTests.cpp
@@ -113,6 +115,7 @@ add_executable(MFDawTests
     Source/UI/VoiceRecorderComponentView.cpp
     Source/UI/SampleEditorComponentView.cpp
     Source/UI/TrackRowComponent.cpp
+    Source/UI/MixerConsoleComponent.cpp
     Source/UI/PlaylistComponent.cpp
     Source/UI/MainEditor.cpp)
 

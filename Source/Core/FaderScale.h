@@ -56,6 +56,23 @@ inline constexpr int kMaxGainPermille   = 2000;
     return std::pow (10.0f, toDecibels (p) / 20.0f);
 }
 
+/** Inverso de toGain() para ganhos de 0 a +6 dB: ganho linear -> posição do fader (0..1). */
+[[nodiscard]] inline float fromGain (float gain) noexcept
+{
+    if (! (gain > 0.0f))
+        return 0.0f;
+
+    const float db = 20.0f * std::log10 (gain);
+
+    if (db <= kMinDb)
+        return 0.0f;
+
+    if (db <= 0.0f)
+        return kUnityPosition * (db - kMinDb) / (0.0f - kMinDb);
+
+    return db >= kMaxDb ? 1.0f : kUnityPosition + (db / kMaxDb) * (1.0f - kUnityPosition);
+}
+
 /** Ganho linear -> inteiro "por mil" (cabe em um EngineEvent trivialmente copiável). */
 [[nodiscard]] inline int gainToPermille (float gain) noexcept
 {
