@@ -52,23 +52,23 @@ public:
 
         beginTest ("Changing the project key at runtime re-evaluates the lock and keeps written notes");
         {
-            ProjectState state;
-            const int melody = state.addTrack (TrackType::Melody);
-            state.setKey (0, Scale::Major);                       // C maior
-            expect (ScaleLock::isNoteInScale (61, state) == false); // C#
-            expect (state.setMelodyNote (melody, 0, 60, true));   // C
-            expect (state.setMelodyNote (melody, 1, 64, true));   // E
+            ProjectState keyState;
+            const int melody = keyState.addTrack (TrackType::Melody);
+            keyState.setKey (0, Scale::Major);                       // C maior
+            expect (ScaleLock::isNoteInScale (61, keyState) == false); // C#
+            expect (keyState.setMelodyNote (melody, 0, 60, true));   // C
+            expect (keyState.setMelodyNote (melody, 1, 64, true));   // E
 
-            state.setKey (1, Scale::Major);                       // C# maior
-            expect (ScaleLock::isNoteInScale (61, state));        // agora C# é do tom
-            expect (! ScaleLock::isNoteInScale (64, state));      // e E (nota escrita) fica fora do novo tom
-            expect (state.hasMelodyNote (melody, 0, 60));         // nota escrita NÃO some
-            expect (state.hasMelodyNote (melody, 1, 64));
+            keyState.setKey (1, Scale::Major);                       // C# maior
+            expect (ScaleLock::isNoteInScale (61, keyState));        // agora C# é do tom
+            expect (! ScaleLock::isNoteInScale (64, keyState));      // e E (nota escrita) fica fora do novo tom
+            expect (keyState.hasMelodyNote (melody, 0, 60));         // nota escrita NÃO some
+            expect (keyState.hasMelodyNote (melody, 1, 64));
 
-            state.setKey (9, Scale::Minor);                       // A menor
-            expect (ScaleLock::isNoteInScale (60, state));
-            expect (! ScaleLock::isNoteInScale (61, state));
-            expectEquals ((int) state.getMelodyNotes (melody).size(), 2);
+            keyState.setKey (9, Scale::Minor);                       // A menor
+            expect (ScaleLock::isNoteInScale (60, keyState));
+            expect (! ScaleLock::isNoteInScale (61, keyState));
+            expectEquals ((int) keyState.getMelodyNotes (melody).size(), 2);
         }
 
         beginTest ("MIDI bounds are rejected safely");
