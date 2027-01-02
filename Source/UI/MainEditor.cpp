@@ -101,6 +101,24 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
     };
     addAndMakeVisible (playlist);
 
+    // ----- Projeto: Novo / Abrir / Salvar (+ nome e indicador de alterações) -----
+    newButton.setButtonText (txt ("Novo"));
+    openButton.setButtonText (txt ("Abrir"));
+    saveButton.setButtonText (txt ("Salvar"));
+    newButton.setTooltip (txt ("Novo projeto (Ctrl+N)"));
+    openButton.setTooltip (txt ("Abrir projeto .mfdaw (Ctrl+O)"));
+    saveButton.setTooltip (txt ("Salvar projeto (Ctrl+S)"));
+    newButton.onClick = [this] { newProject(); };
+    openButton.onClick = [this] { openProject(); };
+    saveButton.onClick = [this] { saveProject (false); };
+    addAndMakeVisible (newButton);
+    addAndMakeVisible (openButton);
+    addAndMakeVisible (saveButton);
+    projectLabel.setFont (makeFont (14.0f));
+    projectLabel.setColour (juce::Label::textColourId, col (kTextMuted));
+    projectLabel.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (projectLabel);
+
     // ----- Alternância Playlist (Arranjo) <-> Mixer (Console) -----
     // Os dois componentes vivem o tempo todo; só muda qual está visível.
     const auto styleView = [] (juce::TextButton& button, const char* text)
@@ -140,8 +158,8 @@ MainEditor::MainEditor (MainProcessor& processorToEdit)
     startTimerHz (30); // atualiza o playhead (lido de um std::atomic<int>)
 
     setResizable (true, true);
-    setResizeLimits (960, 640, 4096, 2304);
-    setSize (1280, 800);
+    setResizeLimits (1280, 640, 4096, 2304);
+    setSize (1360, 800);
 }
 
 MainEditor::~MainEditor()
@@ -238,7 +256,7 @@ void MainEditor::resized()
 
     // --- Barra de transporte ---
     auto transport = area.removeFromTop (kRowH);
-    brandLabel.setBounds (transport.removeFromLeft (140));
+    brandLabel.setBounds (transport.removeFromLeft (112));
     transport.removeFromLeft (kPad);
     playButton.setBounds (transport.removeFromLeft (48));
     transport.removeFromLeft (kGrid);
@@ -246,15 +264,23 @@ void MainEditor::resized()
     transport.removeFromLeft (kGrid);
     stopButton.setBounds (transport.removeFromLeft (48));
     transport.removeFromLeft (kPad);
-    bpmSlider.setBounds (transport.removeFromLeft (208));
+    bpmSlider.setBounds (transport.removeFromLeft (184));
     transport.removeFromLeft (kPad);
-    keyBox.setBounds (transport.removeFromLeft (160));
+    keyBox.setBounds (transport.removeFromLeft (128));
     transport.removeFromLeft (kPad);
     playlistViewButton.setBounds (transport.removeFromLeft (96));
     transport.removeFromLeft (kGrid);
     mixerViewButton.setBounds (transport.removeFromLeft (96));
     transport.removeFromLeft (kPad);
-    masterMeterArea = transport.removeFromRight (200);
+    masterMeterArea = transport.removeFromRight (168);
+    transport.removeFromRight (kPad);
+    newButton.setBounds (transport.removeFromLeft (64));
+    transport.removeFromLeft (kGrid);
+    openButton.setBounds (transport.removeFromLeft (64));
+    transport.removeFromLeft (kGrid);
+    saveButton.setBounds (transport.removeFromLeft (64));
+    transport.removeFromLeft (kPad);
+    projectLabel.setBounds (transport);
 
     area.removeFromTop (kPad);
 
@@ -423,6 +449,15 @@ bool MainEditor::keyPressed (const juce::KeyPress& key, juce::Component*)
         return true;
     }
 
+    if (key.getModifiers().isCommandDown())
+    {
+        const int code = juce::CharacterFunctions::toUpperCase (static_cast<juce::juce_wchar> (key.getKeyCode()));
+
+        if (code == 'S') { saveProject (key.getModifiers().isShiftDown()); return true; }
+        if (code == 'O') { openProject(); return true; }
+        if (code == 'N') { newProject(); return true; }
+    }
+
     if (! key.isKeyCode (juce::KeyPress::spaceKey))
         return false;
 
@@ -451,6 +486,13 @@ void MainEditor::refreshFromState()
 
     bpmSlider.setValue (state.getBpm(), juce::dontSendNotification);
 
+    // Nome do projeto e indicador de alterações não salvas (•).
+    projectLabel.setText ((state.isModified() ? juce::String (juce::CharPointer_UTF8 ("\xE2\x80\xA2 ")) : juce::String())
+                              + state.getName(),
+                          juce::dontSendNotification);
+    saveButton.setColour (juce::TextButton::buttonColourId,
+                          state.isModified() ? col (kAccent).withAlpha (0.35f) : col (kSurfaceElevated));
+
     keyBox.setSelectedId (1 + state.getKeyRoot() + (state.getScale() == Scale::Minor ? 12 : 0),
                           juce::dontSendNotification);
 
@@ -459,4 +501,147 @@ void MainEditor::refreshFromState()
         closeDetailPanel();
 }
 
+} // namespace mf
+
+// ===========================================================================
+// Projeto (.mfdaw): Novo / Abrir / Salvar
+//
+// Todo o I/O acontece aqui, na message thread: a audio thread nunca toca em
+// arquivo nem no ValueTree. Depois de carregar, o MainProcessor ressincroniza o
+// motor sozinho (ele escuta o ProjectState e envia o estado pela fila lock-free).
+// ===========================================================================
+namespace mf
+{
+void MainEditor::showProjectError (const juce::String& message)
+{
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                            txt ("Projeto"), message);
+}
+
+void MainEditor::confirmDiscardThen (std::function<void()> proceed)
+{
+    if (! state.isModified())
+    {
+        proceed();
+        return;
+    }
+
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                             .withTitle (txt ("Alterações não salvas"))
+                             .withMessage (txt ("O projeto tem alterações que ainda não foram salvas."))
+                             .withButton (txt ("Salvar"))
+                             .withButton (txt ("Descartar"))
+                             .withButton (txt ("Cancelar"))
+                             .withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<MainEditor> (this),
+                                            proceed = std::move (proceed)] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (result == 1)
+            safe->saveProject (false, proceed);   // só segue se o salvamento der certo
+        else if (result == 2)
+            proceed();
+    });
+}
+
+bool MainEditor::writeProjectTo (const juce::File& file)
+{
+    const auto target = file.withFileExtension (kProjectFileExtension);
+    state.setName (target.getFileNameWithoutExtension());
+
+    if (! state.saveToFile (target))
+    {
+        showProjectError (txt ("Não foi possível salvar o projeto neste local."));
+        return false;
+    }
+
+    currentFile = target;
+    refreshFromState();
+    return true;
+}
+
+void MainEditor::saveProject (bool forceChooser, std::function<void()> whenSaved)
+{
+    if (! forceChooser && currentFile != juce::File{})
+    {
+        if (writeProjectTo (currentFile) && whenSaved)
+            whenSaved();
+        return;
+    }
+
+    const auto start = (currentFile != juce::File{} ? currentFile.getParentDirectory()
+                                                    : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory))
+                           .getChildFile (state.getName() + kProjectFileExtension);
+
+    fileChooser = std::make_unique<juce::FileChooser> (txt ("Salvar projeto"), start,
+                                                       juce::String ("*") + kProjectFileExtension);
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [safe = juce::Component::SafePointer<MainEditor> (this),
+                               whenSaved = std::move (whenSaved)] (const juce::FileChooser& chooser)
+                              {
+                                  const auto file = chooser.getResult();
+                                  if (safe == nullptr || file == juce::File{})
+                                      return;
+
+                                  if (safe->writeProjectTo (file) && whenSaved)
+                                      whenSaved();
+                              });
+}
+
+void MainEditor::newProject()
+{
+    confirmDiscardThen ([this]
+    {
+        engine.requestStop();
+        state.setPlaying (false);
+        state.setRecording (false);
+        state.newProject();
+        currentFile = juce::File{};
+        lastPlayheadBars = 0.0f;
+        playlist.setPlayheadBars (0.0f);
+        closeDetailPanel();
+        refreshFromState();
+    });
+}
+
+void MainEditor::openProject()
+{
+    confirmDiscardThen ([this]
+    {
+        const auto start = currentFile != juce::File{} ? currentFile.getParentDirectory()
+                                                       : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+        fileChooser = std::make_unique<juce::FileChooser> (txt ("Abrir projeto"), start,
+                                                           juce::String ("*") + kProjectFileExtension);
+        fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [safe = juce::Component::SafePointer<MainEditor> (this)] (const juce::FileChooser& chooser)
+                                  {
+                                      const auto file = chooser.getResult();
+                                      if (safe == nullptr || file == juce::File{})
+                                          return;
+
+                                      auto& self = *safe;
+                                      self.engine.requestStop();
+                                      self.state.setPlaying (false);
+                                      self.state.setRecording (false);
+
+                                      // Arquivo inválido: o projeto atual permanece intacto (ver ProjectFileTests).
+                                      if (! self.state.loadFromFile (file))
+                                      {
+                                          self.showProjectError (txt ("Este arquivo não é um projeto .mfdaw válido."));
+                                          return;
+                                      }
+
+                                      self.currentFile = file;
+                                      self.lastPlayheadBars = 0.0f;
+                                      self.playlist.setPlayheadBars (0.0f);
+                                      self.closeDetailPanel();
+                                      self.refreshFromState();
+                                  });
+    });
+}
 } // namespace mf

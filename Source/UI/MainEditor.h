@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <functional>
+#include <memory>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Core/TrackType.h"
@@ -63,6 +65,14 @@ private:
     void updateDetailPanel();
     void setMixerView (bool showMixer);
 
+    // --- Projeto (.mfdaw) ---
+    void confirmDiscardThen (std::function<void()> proceed);
+    void newProject();
+    void openProject();
+    void saveProject (bool forceChooser, std::function<void()> whenSaved = {});
+    bool writeProjectTo (const juce::File& file);
+    void showProjectError (const juce::String& message);
+
     // A ordem importa: o LookAndFeel é destruído por último.
     MfLookAndFeel laf;
     MainProcessor& engine;
@@ -80,6 +90,13 @@ private:
     double masterClipIndicatorUntilMs { 0.0 };
 
     // Playlist (Arrangement View)
+    juce::TextButton newButton;
+    juce::TextButton openButton;
+    juce::TextButton saveButton;
+    juce::Label projectLabel;
+    juce::File currentFile;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+
     juce::TextButton playlistViewButton;
     juce::TextButton mixerViewButton;
     PlaylistComponent playlist;
