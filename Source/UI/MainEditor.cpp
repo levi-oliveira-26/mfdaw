@@ -395,8 +395,10 @@ void MainEditor::refreshFromState()
     pauseButton.setColour (juce::TextButton::textColourOffId, col (kTextPrimary));
     stopButton.setColour (juce::TextButton::buttonColourId, col (kSurfaceElevated));
     stopButton.setColour (juce::TextButton::textColourOffId, col (kTextPrimary));
+    // Stop fica SEMPRE disponível: depois de Pausar o playhead está parado no meio do projeto e é
+    // justamente aí que o usuário precisa do Stop para voltar ao início.
     pauseButton.setEnabled (playing);
-    stopButton.setEnabled (playing);
+    stopButton.setEnabled (true);
 
     bpmSlider.setValue (state.getBpm(), juce::dontSendNotification);
 

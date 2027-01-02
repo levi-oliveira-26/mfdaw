@@ -15,6 +15,8 @@ StepGridComponent::StepGridComponent (ProjectState& stateToUse, SampleManager& s
     swingSlider.setValue (state.getSwingAmount() * 100.0,
                           juce::dontSendNotification);
     swingSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    swingSlider.setDoubleClickReturnValue (true, 0.0);   // duplo clique volta ao "sem swing"
+    swingSlider.setTooltip (theme::txt ("Swing: atrasa os passos pares para dar balanço"));
     swingSlider.addListener (this);
     addAndMakeVisible (swingSlider);
 
@@ -60,7 +62,10 @@ void StepGridComponent::resized()
 void StepGridComponent::sliderValueChanged (juce::Slider* slider)
 {
     if (slider == &swingSlider)
+    {
         state.setSwingAmount (static_cast<float> (swingSlider.getValue() / 100.0));
+        repaint();   // atualiza o valor mostrado ao lado do knob
+    }
 }
 
 void StepGridComponent::setPlayheadStep (int step)
@@ -126,6 +131,20 @@ void StepGridComponent::paint (juce::Graphics& g)
     g.setColour (col (kTextPrimary));
     g.setColour (gridBackground);
     g.fillRect (grid);
+
+    // Cabeçalho: dica de uso à esquerda e "Swing NN%" À ESQUERDA do knob (nunca por cima dele).
+    const auto knob = swingSlider.getBounds().toFloat();
+    const auto swingText = juce::Rectangle<float> (knob.getX() - 112.0f, knob.getY(), 104.0f, knob.getHeight());
+    g.setColour (col (kTextMuted));
+    g.setFont (makeFont (12.0f, false));
+    g.drawFittedText (txt ("Clique num passo para ligar ou desligar. Segure Shift e arraste para mudar o volume do passo."),
+                      juce::Rectangle<float> (kLabelWidth, knob.getY(), juce::jmax (0.0f, swingText.getX() - kLabelWidth - 16.0f),
+                                              knob.getHeight()).toNearestInt(),
+                      juce::Justification::centredLeft, 2);
+    g.setColour (col (kTextPrimary));
+    g.setFont (makeFont (14.0f, true));
+    g.drawText (txt ("Swing  ") + juce::String (juce::roundToInt (state.getSwingAmount() * 100.0f)) + "%",
+                swingText, juce::Justification::centredRight, false);
 
     g.setFont (makeFont (14.0f, true));
 

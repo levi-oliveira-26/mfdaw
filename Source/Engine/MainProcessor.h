@@ -16,6 +16,7 @@
 #include "Engine/EngineEvent.h"
 #include "Engine/HarmonySequencer.h"
 #include "Engine/MasterChannel.h"
+#include "Engine/SwingCurve.h"
 #include "Engine/MelodySequencer.h"
 #include "Engine/SampleManager.h"
 #include "Engine/TakePlayer.h"

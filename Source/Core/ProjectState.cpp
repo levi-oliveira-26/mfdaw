@@ -26,7 +26,7 @@ constexpr int kCurrentProjectFormatVersion = 1;
         version = static_cast<int> (versionValue);
     else if (versionValue.isInt64())
     {
-        const auto wideVersion = static_cast<std::int64_t> (versionValue);
+        const auto wideVersion = static_cast<juce::int64> (versionValue);
         if (wideVersion < 0 || wideVersion > kCurrentProjectFormatVersion)
             return false;
         version = static_cast<int> (wideVersion);

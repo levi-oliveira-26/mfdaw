@@ -941,10 +941,7 @@ int MainProcessor::getSwingOffsetSamples (int step) const noexcept
     if ((step & 1) == 0)
         return 0;
 
-    const float amount = juce::jlimit (0.0f, 1.0f, projectState.getSwingAmount());
-    const double maximumOffset = samplesPerStep * 0.5;
-    return juce::jlimit (0, static_cast<int> (samplesPerStep * 0.5),
-                         static_cast<int> (std::round (maximumOffset * amount)));
+    return swing::offsetSamples (samplesPerStep, projectState.getSwingAmount());
 }
 
 void MainProcessor::triggerStepInBar (int step, int bar, int sampleOffset, juce::MidiBuffer& midi) noexcept

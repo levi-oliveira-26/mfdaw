@@ -55,9 +55,8 @@ public:
         beginTest ("Custom sample atomic swaps remain race-free under writer stress");
         expect (stressSampleSwaps ());
 
-        beginTest ("Swing maps percentages to bounded step offsets");
+        beginTest ("Swing maps percentages to bounded step offsets (curve in SwingCurveTests)");
         expectEquals (swingOffsetSamples (44100.0, 120, 0.0f), 0);
-        expectEquals (swingOffsetSamples (44100.0, 120, 0.5f), 1378);
         expectEquals (swingOffsetSamples (44100.0, 120, 1.0f), 2756);
         expectEquals (swingOffsetSamples (48000.0, 120, 1.0f), 3000);
         expectEquals (swingOffsetSamples (44100.0, 120, -0.25f), 0);
@@ -146,12 +145,8 @@ private:
 
     static int swingOffsetSamples (double sampleRate, int bpm, float percentage) noexcept
     {
-        const float amount = juce::jlimit (0.0f, 1.0f, percentage);
         const double samplesPerStep = sampleRate * 60.0 / (static_cast<double> (bpm) * 4.0);
-        const double maximumOffset = samplesPerStep * 0.5;
-        const int maximumSamples = static_cast<int> (std::floor (maximumOffset));
-        return juce::jlimit (0, maximumSamples,
-                             static_cast<int> (std::round (maximumOffset * amount)));
+        return swing::offsetSamples (samplesPerStep, percentage);   // a MESMA função usada pelo MainProcessor
     }
 
     static std::vector<int> measureSwingMidiOffsets (double sampleRate, float swing)
