@@ -221,11 +221,27 @@ void AudioRecorder::writePendingAudio() noexcept
             writeBuffer.copyFrom (channel, size1, ringBuffer, channel, start2, size2);
     }
 
-    if (! writer->writeFromAudioSampleBuffer (writeBuffer, 0, readable))
+    // Depois da primeira falha de I/O, descarte os blocos seguintes sem tentar
+    // continuar escrevendo um WAV potencialmente corrompido. A fila ainda precisa
+    // ser drenada para que stopRecording() consiga concluir e fechar o writer.
+    const bool alreadyFailed = writeFailed.load (std::memory_order_acquire);
+    const bool writeSucceeded = ! alreadyFailed
+                             && writer->writeFromAudioSampleBuffer (writeBuffer, 0, readable);
+
+    if (! writeSucceeded && ! alreadyFailed)
         writeFailed.store (true, std::memory_order_release);
 
     fifo->finishedRead (readable);
-    writtenSamples += static_cast<std::uint64_t> (readable);
-    recordedSeconds.store (writtenSamples / juce::jmax (1.0, sampleRate), std::memory_order_relaxed);
+
+    // Só contabiliza frames confirmados pelo writer. Em caso de falha, a duração
+    // representa o prefixo efetivamente gravado, enquanto Diagnostics sinaliza
+    // explicitamente que o take está incompleto.
+    if (writeSucceeded)
+    {
+        writtenSamples += static_cast<std::uint64_t> (readable);
+        recordedSeconds.store (static_cast<double> (writtenSamples)
+                                   / juce::jmax (1.0, sampleRate),
+                               std::memory_order_relaxed);
+    }
 }
 } // namespace mf
