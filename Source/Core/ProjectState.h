@@ -351,6 +351,9 @@ public:
     bool loadFromJson (const juce::var& json);
     bool loadFromJsonString (const juce::String& json);
 
+    /** Volta ao projeto vazio padrão (mesmo estado de um ProjectState recém-criado), limpo e sem undo. */
+    void newProject();
+
     bool saveToFile (const juce::File& file);
     bool loadFromFile (const juce::File& file);
 

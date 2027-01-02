@@ -1837,6 +1837,14 @@ bool ProjectState::loadFromJsonString (const juce::String& json)
     return parsed.isVoid() ? false : loadFromJson (parsed);
 }
 
+void ProjectState::newProject()
+{
+    jassert (juce::MessageManager::getInstance()->isThisTheMessageThread());
+    const ProjectState fresh;
+    [[maybe_unused]] const bool ok = loadFromJson (fresh.createJson());
+    jassert (ok);
+}
+
 bool ProjectState::saveToFile (const juce::File& file)
 {
     jassert (juce::MessageManager::getInstance()->isThisTheMessageThread());

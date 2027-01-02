@@ -98,6 +98,7 @@ add_executable(MFDawTests
     Source/Tests/MasterChannelTests.cpp
     Source/Tests/TrackMixTests.cpp
     Source/Tests/MixerConsoleTests.cpp
+    Source/Tests/ProjectFileTests.cpp
     Source/Tests/SwingCurveTests.cpp
     Source/Tests/DrumSampleTests.cpp
     Source/Tests/SampleTrackTests.cpp
@@ -149,6 +150,7 @@ add_test(NAME MFDaw_Harmony_Tests COMMAND MFDawTests Harmony)
 add_test(NAME MFDaw_Melody_Tests COMMAND MFDawTests Melody)
 add_test(NAME MFDaw_Sample_Tests COMMAND MFDawTests Samples)
 add_test(NAME MFDaw_Mixer_Tests COMMAND MFDawTests Mixer)
+add_test(NAME MFDaw_Project_Tests COMMAND MFDawTests Project)
 add_test(NAME MFDaw_Engine_Tests COMMAND MFDawTests Engine)
 add_test(NAME MFDaw_Takes_Tests COMMAND MFDawTests Takes)
 
