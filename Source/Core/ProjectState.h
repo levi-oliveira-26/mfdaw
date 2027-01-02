@@ -76,6 +76,7 @@ namespace IDs
     inline const juce::Identifier notes      { "notes" };
     inline const juce::Identifier track      { "TRACK" };
     inline const juce::Identifier mask       { "mask" };         // bit n = passo n ativo
+    inline const juce::Identifier samplePath { "samplePath" };   // áudio próprio da linha da Bateria (caminho absoluto; ausente = som padrão)
 
     // --- Playlist (Arrangement View): lista polimórfica de faixas ---
     inline const juce::Identifier playlist      { "PLAYLIST" };
@@ -205,6 +206,10 @@ public:
     // --- Step sequencer (Card 1.1) ---
     [[nodiscard]] juce::String getTrackName (int track) const;
     void setTrackName (int track, const juce::String& newName);
+
+    /** Áudio próprio da linha da Bateria (Custom Sample). Vazio = som sintético padrão. Um passo de undo. */
+    [[nodiscard]] juce::String getDrumSamplePath (int track) const;
+    void setDrumSamplePath (int track, const juce::String& absolutePath);
     [[nodiscard]] int          getTrackMask (int track) const;
     [[nodiscard]] bool         isStepActive (int track, int step) const;
     void toggleStep (int track, int step);

@@ -141,6 +141,8 @@ private:
     void pushHarmonySlot (int slot);
     /** Carrega (se mudou) o take ativo de cada faixa de Voz e o publica para a audio thread. */
     void syncTakes();
+    /** Carrega/descarrega o áudio próprio de cada linha da Bateria conforme o projeto (MESSAGE THREAD). */
+    void syncDrumSamples (bool forceReload = false);
     void handleAsyncUpdate() override;
     void timerCallback() override;
     void finishTakeLoad (int slot, int takeIndex, int generation, const juce::String& path,
@@ -178,6 +180,8 @@ private:
 
     // Estado exclusivo da audio thread (cópias locais; nunca acessadas pela UI).
     double sampleRate { 44100.0 };
+    std::array<juce::String, kNumTracks> loadedDrumSamples {};   // caminho já carregado por linha (só Message Thread)
+    std::atomic<bool> drumSamplesDirty { false };                // taxa de amostragem mudou: recarregar no timer
     int bpm { 120 };
     bool playing { false };
     int nextStep { 0 };
@@ -199,7 +203,7 @@ private:
     std::array<std::array<std::uint8_t, kNumSteps>, kNumTracks> velocities {};
     std::array<float, kNumTracks> velocityGains { 1.0f };
     std::array<float, kNumTracks> samplePositions {};
-    std::array<SampleManager::SamplePtr, kNumTracks> activeSamples {};
+    std::array<const AudioSample*, kNumTracks> activeSamples {};   // fixadas por hazard pointer (SampleManager::acquire)
     std::array<DrumVoice, kNumTracks> voices {};
 
     struct PreviewVoice

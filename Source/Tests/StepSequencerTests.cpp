@@ -109,6 +109,8 @@ private:
 
                 if ((iteration % 257) == 0)
                     manager.clearSample (track);
+                if ((iteration % 64) == 0)
+                    manager.collectGarbage();
             }
 
             writerFinished.store (true, std::memory_order_release);
@@ -120,19 +122,22 @@ private:
             {
                 for (int track = 0; track < kNumTracks; ++track)
                 {
-                    const auto sample = manager.getSample (track);
+                    const auto* sample = manager.acquire (track);   // o mesmo protocolo da audio thread
                     if (sample != nullptr)
                     {
                         if (sample->buffer.getNumSamples() != 64
                             || sample->buffer.getNumChannels() != 1)
                         {
                             readerFailed.store (true, std::memory_order_release);
+                            manager.release (track);
                             return;
                         }
 
                         volatile float value = sample->buffer.getSample (0, 0);
                         juce::ignoreUnused (value);
                     }
+
+                    manager.release (track);
                 }
             }
         });

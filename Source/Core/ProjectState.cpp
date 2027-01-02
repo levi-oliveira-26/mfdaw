@@ -1699,6 +1699,28 @@ void ProjectState::setTrackName (int track, const juce::String& newName)
     trackTree.setProperty (IDs::name, trimmedName, &undoManager);
 }
 
+juce::String ProjectState::getDrumSamplePath (int track) const
+{
+    if (! isTrackValid (track))
+        return {};
+
+    return tree.getChildWithName (IDs::sequencer).getChild (track).getProperty (IDs::samplePath, "").toString();
+}
+
+void ProjectState::setDrumSamplePath (int track, const juce::String& absolutePath)
+{
+    if (! isTrackValid (track) || getDrumSamplePath (track) == absolutePath)
+        return;
+
+    auto trackTree = tree.getChildWithName (IDs::sequencer).getChild (track);
+    undoManager.beginNewTransaction();
+
+    if (absolutePath.isEmpty())
+        trackTree.removeProperty (IDs::samplePath, &undoManager);
+    else
+        trackTree.setProperty (IDs::samplePath, absolutePath, &undoManager);
+}
+
 int ProjectState::getTrackMask (int track) const
 {
     if (! isTrackValid (track))

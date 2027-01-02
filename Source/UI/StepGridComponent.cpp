@@ -2,6 +2,8 @@
 
 #include "UI/Theme.h"
 
+#include "Engine/DrumSampleLoader.h"
+
 namespace mf
 {
 StepGridComponent::StepGridComponent (ProjectState& stateToUse, SampleManager& sampleManagerToUse,
@@ -32,7 +34,14 @@ StepGridComponent::StepGridComponent (ProjectState& stateToUse, SampleManager& s
         };
         trackNameLabels.add (trackNameLabel);
         addAndMakeVisible (trackNameLabel);
+
+        auto* button = new juce::TextButton (theme::txt ("\xE2\x99\xAA"));   // nota musical
+        button->setTooltip (theme::txt ("Trocar o som desta linha por um arquivo de áudio seu"));
+        button->onClick = [this, track] { showSampleMenu (track); };
+        sampleButtons.add (button);
+        addAndMakeVisible (button);
     }
+    refreshSampleButtons();
 
     state.getTree().addListener (this);
 }
@@ -55,7 +64,11 @@ void StepGridComponent::resized()
     {
         trackNameLabels[track]->setBounds (
             0, juce::roundToInt (grid.getY() + rowHeight * track),
-            juce::roundToInt (kLabelWidth - 8.0f), juce::roundToInt (rowHeight));
+            juce::roundToInt (kLabelWidth - 8.0f) - kSampleButtonWidth, juce::roundToInt (rowHeight));
+        sampleButtons[track]->setBounds (
+            juce::roundToInt (kLabelWidth - 8.0f) - kSampleButtonWidth,
+            juce::roundToInt (grid.getY() + rowHeight * track), kSampleButtonWidth,
+            juce::roundToInt (rowHeight));
     }
 }
 
@@ -79,6 +92,9 @@ void StepGridComponent::setPlayheadStep (int step)
 
 void StepGridComponent::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)
 {
+    if (property == IDs::samplePath)
+        refreshSampleButtons();
+
     if (property == IDs::name && tree.getParent().isValid()
         && tree.getParent().getType() == IDs::sequencer)
     {
@@ -137,7 +153,7 @@ void StepGridComponent::paint (juce::Graphics& g)
     const auto swingText = juce::Rectangle<float> (knob.getX() - 112.0f, knob.getY(), 104.0f, knob.getHeight());
     g.setColour (col (kTextMuted));
     g.setFont (makeFont (12.0f, false));
-    g.drawFittedText (txt ("Clique num passo para ligar ou desligar. Segure Shift e arraste para mudar o volume do passo."),
+    g.drawFittedText (txt ("Clique num passo para ligar ou desligar. Shift + arraste muda o volume do passo. O botão de nota troca o som da linha."),
                       juce::Rectangle<float> (kLabelWidth, knob.getY(), juce::jmax (0.0f, swingText.getX() - kLabelWidth - 16.0f),
                                               knob.getHeight()).toNearestInt(),
                       juce::Justification::centredLeft, 2);
@@ -241,3 +257,54 @@ void StepGridComponent::mouseUp (const juce::MouseEvent&)
 }
 
 } // namespace mf
+
+namespace mf
+{
+void StepGridComponent::refreshSampleButtons()
+{
+    for (int track = 0; track < sampleButtons.size(); ++track)
+    {
+        const bool custom = state.getDrumSamplePath (track).isNotEmpty();
+        sampleButtons[track]->setColour (juce::TextButton::buttonColourId,
+                                         custom ? theme::col (0xFFFF4C4C).withAlpha (0.5f)
+                                                : theme::col (0xFF2A2A2A));
+    }
+}
+
+void StepGridComponent::showSampleMenu (int track)
+{
+    juce::PopupMenu menu;
+    menu.addItem (1, theme::txt ("Escolher áudio..."));
+    menu.addItem (2, theme::txt ("Voltar ao som original"), state.getDrumSamplePath (track).isNotEmpty());
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sampleButtons[track]),
+                        [safe = juce::Component::SafePointer<StepGridComponent> (this), track] (int result)
+                        {
+                            if (safe == nullptr) return;
+                            if (result == 1) safe->chooseSampleFile (track);
+                            if (result == 2) safe->state.setDrumSamplePath (track, {});
+                        });
+}
+
+void StepGridComponent::chooseSampleFile (int track)
+{
+    fileChooser = std::make_unique<juce::FileChooser> (theme::txt ("Escolha um áudio"), juce::File{},
+                                                       "*.wav;*.aif;*.aiff;*.flac;*.ogg");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer<StepGridComponent> (this), track] (const juce::FileChooser& fc)
+                              {
+                                  if (safe == nullptr) return;
+                                  const auto file = fc.getResult();
+                                  if (file == juce::File{}) return;
+
+                                  // Valida fora da audio thread: só aceita o que o decoder entende.
+                                  if (drumsample::decodeFile (file, safe->targetSampleRate) == nullptr)
+                                  {
+                                      juce::AlertWindow::showMessageBoxAsync (
+                                          juce::MessageBoxIconType::WarningIcon, theme::txt ("Áudio inválido"),
+                                          theme::txt ("Não consegui abrir esse arquivo. Use WAV, AIFF, FLAC ou OGG."));
+                                      return;
+                                  }
+                                  safe->state.setDrumSamplePath (track, file.getFullPathName());
+                              });
+}
+}

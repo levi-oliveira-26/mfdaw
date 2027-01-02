@@ -1,4 +1,5 @@
 #include "Engine/MainProcessor.h"
+#include "Engine/DrumSampleLoader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -188,6 +189,8 @@ void MainProcessor::post (const EngineEvent& event) noexcept
 
 void MainProcessor::pushFullState()
 {
+    syncDrumSamples();
+
     post (EngineEvent::setBpm (projectState.getBpm()));
     post (EngineEvent::setPlaying (projectState.isPlaying()));
 
@@ -357,8 +360,32 @@ void MainProcessor::handleAsyncUpdate()
                                          [this] (const std::shared_ptr<TakeBuffer>& b) { return takePlayer.isRetired (b.get()); }),
                          takeGraveyard.end());
 }
+void MainProcessor::syncDrumSamples (bool forceReload)
+{
+    for (int track = 0; track < kNumTracks; ++track)
+    {
+        const auto index = static_cast<std::size_t> (track);
+        const auto path = projectState.getDrumSamplePath (track);
+
+        if (! forceReload && path == loadedDrumSamples[index])
+            continue;
+
+        loadedDrumSamples[index] = path;
+
+        if (path.isEmpty())
+            sampleManager.clearSample (track);
+        else   // arquivo ausente/ilegível: a linha volta ao som padrão (o caminho continua no projeto)
+            sampleManager.setSample (track, drumsample::decodeFile (juce::File (path), sampleRate));
+    }
+}
+
 void MainProcessor::timerCallback()
 {
+    if (drumSamplesDirty.exchange (false, std::memory_order_acq_rel))
+        syncDrumSamples (true);   // a taxa de amostragem mudou: reamostra os áudios próprios
+
+    sampleManager.collectGarbage();   // libera (na Message Thread) as batidas antigas que a engine já largou
+
     takeGraveyard.erase (std::remove_if (takeGraveyard.begin(), takeGraveyard.end(),
                                          [this] (const std::shared_ptr<TakeBuffer>& b) { return takePlayer.isRetired (b.get()); }),
                          takeGraveyard.end());
@@ -590,6 +617,8 @@ void MainProcessor::valueTreePropertyChanged (juce::ValueTree& changedTree, cons
 
         if (property == IDs::mask && track >= 0 && track < kNumTracks)
             post (EngineEvent::setTrackMask (track, projectState.getTrackMask (track)));
+        else if (property == IDs::samplePath)
+            syncDrumSamples();   // áudio próprio escolhido/removido (inclui undo/redo)
         else if (property.toString().startsWith ("velocity") && track >= 0 && track < kNumTracks)
         {
             const int step = property.toString().substring (8).getIntValue();
@@ -693,8 +722,18 @@ void MainProcessor::applyMasterReverb (const master::ReverbSettings& settings) n
 
 void MainProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
 {
+    const double previousRate = sampleRate;
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
     audioRecorder->prepare (sampleRate, 0);
+
+    for (int track = 0; track < kNumTracks; ++track)   // estado de reprodução zerado: nada mais fixado
+    {
+        sampleManager.release (track);
+        activeSamples[static_cast<std::size_t> (track)] = nullptr;
+    }
+
+    if (std::abs (previousRate - sampleRate) > 0.5)
+        drumSamplesDirty.store (true, std::memory_order_release);   // recarregado (e reamostrado) pelo timer
 
     for (auto& voice : voices)
         voice.prepare (sampleRate);
@@ -1023,7 +1062,7 @@ void MainProcessor::triggerStep (int step) noexcept
         if (((masks[track] >> step) & 1) != 0)
         {
             velocityGains[track] = static_cast<float> (velocities[track][static_cast<std::size_t> (step)]) / 127.0f;
-            activeSamples[track] = sampleManager.getSample (static_cast<int> (track));
+            activeSamples[track] = sampleManager.acquire (static_cast<int> (track));   // hazard pointer: sem lock, sem alocar
             samplePositions[track] = 0.0f;
 
             if (activeSamples[track] == nullptr)
@@ -1189,7 +1228,8 @@ void MainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 }
                 else
                 {
-                    activeSamples[track].reset();
+                    sampleManager.release (static_cast<int> (track));   // fim da batida: a Message Thread já pode liberá-la
+                    activeSamples[track] = nullptr;
                 }
             }
             else

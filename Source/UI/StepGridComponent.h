@@ -37,10 +37,15 @@ private:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
     void sliderValueChanged (juce::Slider* slider) override;
 
+    void showSampleMenu (int track);
+    void chooseSampleFile (int track);
+    void refreshSampleButtons();
+
     [[nodiscard]] juce::Rectangle<float> getGridBounds() const;
     [[nodiscard]] juce::Rectangle<float> getCellBounds (int track, int step) const;
 
-    static constexpr float kLabelWidth = 96.0f;
+    static constexpr float kLabelWidth = 128.0f;
+    static constexpr int kSampleButtonWidth = 28;
     static constexpr int kSwingKnobSize = 44;
 
     ProjectState& state;
@@ -48,6 +53,8 @@ private:
     double targetSampleRate;
     juce::Slider swingSlider;
     juce::OwnedArray<juce::Label> trackNameLabels;
+    juce::OwnedArray<juce::TextButton> sampleButtons;
+    std::unique_ptr<juce::FileChooser> fileChooser;
     int playheadStep { -1 };
     int velocityTrack { -1 };
     int velocityStep { -1 };
