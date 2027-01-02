@@ -50,6 +50,27 @@ public:
         expect (ScaleLock::isNoteInScale (69, state));
         expect (! ScaleLock::isNoteInScale (70, state));
 
+        beginTest ("Changing the project key at runtime re-evaluates the lock and keeps written notes");
+        {
+            ProjectState state;
+            const int melody = state.addTrack (TrackType::Melody);
+            state.setKey (0, Scale::Major);                       // C maior
+            expect (ScaleLock::isNoteInScale (61, state) == false); // C#
+            expect (state.setMelodyNote (melody, 0, 60, true));   // C
+            expect (state.setMelodyNote (melody, 1, 64, true));   // E
+
+            state.setKey (1, Scale::Major);                       // C# maior
+            expect (ScaleLock::isNoteInScale (61, state));        // agora C# é do tom
+            expect (! ScaleLock::isNoteInScale (64, state));      // e E (nota escrita) fica fora do novo tom
+            expect (state.hasMelodyNote (melody, 0, 60));         // nota escrita NÃO some
+            expect (state.hasMelodyNote (melody, 1, 64));
+
+            state.setKey (9, Scale::Minor);                       // A menor
+            expect (ScaleLock::isNoteInScale (60, state));
+            expect (! ScaleLock::isNoteInScale (61, state));
+            expectEquals ((int) state.getMelodyNotes (melody).size(), 2);
+        }
+
         beginTest ("MIDI bounds are rejected safely");
         expect (! ScaleLock::isNoteInScale (-1, Key::C, Scale::Major));
         expect (! ScaleLock::isNoteInScale (128, Key::C, Scale::Major));
